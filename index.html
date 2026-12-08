@@ -2157,10 +2157,7 @@
       function calEventText(w) {
         const mark = sportCalEmoji(w);
         if (w.status === "plan") return { text: `${mark} 예정`, plan: true };
-        if (w.sport === "fitness") {
-          const setCount = getItemSets(w).length;
-          if (setCount > 0) return { text: `${mark} ${setCount}세트`, plan: false };
-        }
+        // 헬스는 세트 수 대신 운동 시간을 보여 준다. (아래 시간 표기로 내려간다)
         if (w.sport === "running") {
           const km = Number(w.distance) || 0;
           if (km > 0) return { text: `${mark} ${Number(km.toFixed(2))}km`, plan: false };
