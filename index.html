@@ -334,6 +334,9 @@
       gap: 1px;
       background: var(--hair-2);
       border-bottom: 1px solid var(--hair-2);
+      touch-action: pan-y;
+      -webkit-user-select: none;
+      user-select: none;
     }
 
     .cal-cell {
@@ -447,6 +450,49 @@
       flex-direction: column;
       padding: 0 16px 6px;
     }
+
+    /* 선택일 행: 왼쪽으로 밀면 오른쪽에 [삭제]가 나온다 */
+    .swipe-wrap {
+      position: relative;
+      overflow: hidden;
+      margin: 0 -16px;
+    }
+
+    .swipe-wrap:first-child .entry { border-top: 0; }
+
+    .swipe-wrap .entry {
+      position: relative;
+      z-index: 1;
+      background: var(--bg);
+      padding-left: 16px;
+      padding-right: 16px;
+      transition: transform 0.18s ease;
+      touch-action: pan-y;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    .swipe-del {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      right: 0;
+      width: 84px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      border-radius: 0;
+      background: var(--danger);
+      color: #1A0707;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      cursor: pointer;
+    }
+
+    .swipe-del:active { background: #E45B5B; }
 
     .day-empty {
       padding: 20px 0 26px;
@@ -1123,6 +1169,52 @@
 
     .save-btn:active { background: var(--accent-deep); }
 
+    /* 수정 모드: 하단 버튼 반반(삭제 · 수정) */
+    .sheet-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .sheet-actions .save-btn {
+      flex: 1 1 0;
+      width: auto;
+      min-width: 0;
+      margin-top: 0;
+    }
+
+    .save-btn.danger {
+      background: transparent;
+      color: var(--danger);
+      box-shadow: inset 0 0 0 1.5px var(--danger);
+    }
+
+    .save-btn.danger:active { background: var(--danger-soft); }
+
+    .save-btn.danger.solid {
+      background: var(--danger);
+      color: #1A0707;
+      box-shadow: none;
+    }
+
+    .save-btn.danger.solid:active { background: #E45B5B; }
+
+    .save-btn.ghost {
+      background: transparent;
+      color: var(--text-2);
+      box-shadow: inset 0 0 0 1.5px var(--hair);
+    }
+
+    .save-btn.ghost:active { background: var(--panel-2); }
+
+    .del-confirm-msg {
+      margin: 6px 0 0;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--danger);
+      text-align: center;
+    }
+
     .pace-hint {
       font-size: 11px;
       color: var(--running);
@@ -1728,7 +1820,15 @@
           </div>
         </div>
 
-        <button class="save-btn" id="saveBtn" type="submit">저장하기</button>
+        <p class="del-confirm-msg" id="delConfirmMsg" style="display:none;">이 기록을 삭제할까요? 되돌릴 수 없어요.</p>
+        <div class="sheet-actions" id="sheetActions">
+          <button class="save-btn danger" id="deleteBtn" type="button" style="display:none;">삭제</button>
+          <button class="save-btn" id="saveBtn" type="submit">저장하기</button>
+        </div>
+        <div class="sheet-actions" id="delConfirmRow" style="display:none;">
+          <button class="save-btn ghost" id="delCancelBtn" type="button">취소</button>
+          <button class="save-btn danger solid" id="delConfirmBtn" type="button">삭제 확인</button>
+        </div>
       </form>
     </div>
   </div>
@@ -1791,6 +1891,8 @@
         formSets: [],
         manualModePicked: false,
         confirmDeleteId: null,
+        confirmSheetDelete: false,
+        swipeOpenId: null,
         view: "calendar",
         items: [],
         loaded: false,
@@ -2835,12 +2937,12 @@
         if (selItems.length === 0) {
           dayItemsEl.innerHTML = `<div class="day-empty">이 날 등록된 운동 일정이나 기록이 없어요.</div>`;
         } else {
-          dayItemsEl.innerHTML = selItems.map((w) => entryHtml(w, false)).join("");
+          dayItemsEl.innerHTML = selItems.map((w) => entryHtml(w, false, true)).join("");
         }
       }
 
       /* ---------------- Entry rows ---------------- */
-      function entryHtml(w, withActions) {
+      function entryHtml(w, withActions, swipeable) {
         const sp = sportMap[w.sport] || sportMap.other;
         const label = sportFullLabel(w);
         const isPlan = w.status === "plan";
@@ -2893,7 +2995,7 @@
           ? `<button class="mini-done" type="button" data-complete="${escapeHtml(w.id)}">완료</button>`
           : "";
 
-        return `
+        const row = `
           <div class="entry" data-open="${escapeHtml(w.id)}" role="button" tabindex="0" style="--s:${sp.soft}">
             <span class="entry-ico" aria-hidden="true">${sp.emoji}</span>
             <div class="entry-main">
@@ -2907,6 +3009,14 @@
               ${sub ? `<span class="entry-sub">${escapeHtml(sub)}</span>` : ""}
               ${sideAction}
             </div>
+          </div>
+        `;
+
+        if (!swipeable) return row;
+        return `
+          <div class="swipe-wrap" data-swipe-id="${escapeHtml(w.id)}">
+            <button class="swipe-del" type="button" data-swipe-delete="${escapeHtml(w.id)}" aria-label="삭제">삭제</button>
+            ${row}
           </div>
         `;
       }
@@ -3196,24 +3306,197 @@
       }
 
       /* ---------------- Calendar nav ---------------- */
-      document.getElementById("prevMonthBtn").addEventListener("click", () => {
-        if (state.calMonth === 0) {
-          state.calYear--;
-          state.calMonth = 11;
-        } else {
-          state.calMonth--;
-        }
+      // 달 이동: 화살표 버튼과 달력 좌우 스와이프가 같이 쓴다.
+      function shiftMonth(delta) {
+        let m = state.calMonth + delta;
+        if (m < 0) { state.calYear--; m = 11; }
+        if (m > 11) { state.calYear++; m = 0; }
+        state.calMonth = m;
         render();
+      }
+
+      // 달력 좌우 스와이프: 오른쪽으로 밀면 이전 달, 왼쪽으로 밀면 다음 달.
+      // 세로 스크롤(|dy|가 더 큼)과 날짜 탭은 건드리지 않는다.
+      const CAL_SWIPE_MIN = 48;
+
+      function bindCalendarSwipe() {
+        const grid = document.getElementById("calGrid");
+        if (!grid) return;
+        let sx = 0, sy = 0, pid = null, tracking = false, horizontal = false;
+
+        grid.addEventListener("pointerdown", (e) => {
+          if (e.pointerType === "mouse" && e.button !== 0) return;
+          tracking = true;
+          horizontal = false;
+          sx = e.clientX;
+          sy = e.clientY;
+          pid = e.pointerId;
+        }, { passive: true });
+
+        grid.addEventListener("pointermove", (e) => {
+          if (!tracking) return;
+          const dx = e.clientX - sx;
+          const dy = e.clientY - sy;
+          if (!horizontal) {
+            if (Math.abs(dx) < 12) return;
+            if (Math.abs(dx) <= Math.abs(dy) * 1.2) { tracking = false; return; }
+            horizontal = true;
+            try { if (pid != null && grid.setPointerCapture) grid.setPointerCapture(pid); } catch (err) {}
+          }
+          if (e.cancelable) e.preventDefault();
+        }, { passive: false });
+
+        grid.addEventListener("pointerup", (e) => {
+          if (!tracking) return;
+          tracking = false;
+          if (!horizontal) return;
+          horizontal = false;
+          const dx = e.clientX - sx;
+          const dy = e.clientY - sy;
+          if (Math.abs(dx) < CAL_SWIPE_MIN || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
+          shiftMonth(dx > 0 ? -1 : 1);
+        });
+
+        grid.addEventListener("pointercancel", () => {
+          tracking = false;
+          horizontal = false;
+        });
+      }
+
+      function closeSwipeRows(exceptId) {
+        document.querySelectorAll("#dayItems .swipe-wrap.open").forEach((wrap) => {
+          if (exceptId && wrap.dataset.swipeId === exceptId) return;
+          wrap.classList.remove("open");
+          const ent = wrap.querySelector(".entry");
+          if (ent) { ent.style.transition = ""; ent.style.transform = ""; }
+        });
+        if (state.swipeOpenId && state.swipeOpenId !== exceptId) state.swipeOpenId = null;
+      }
+
+      async function swipeDeleteItem(id) {
+        if (!id) return;
+        try {
+          await deleteWorkoutItem(id);
+          state.swipeOpenId = null;
+          state.confirmDeleteId = null;
+          render();
+          showToast("삭제했어요");
+        } catch (err) {
+          state.swipeOpenId = null;
+          render();
+          showToast("삭제에 실패했어요. 다시 시도해 주세요.");
+        }
+      }
+
+      // 선택일 행: 왼쪽으로 밀면 [삭제]가 나오고, 오른쪽으로 밀면 원복된다.
+      const SWIPE_DEL_W = 84;
+      const SWIPE_OPEN_MIN = 40;
+
+      function bindDaySwipe() {
+        const list = document.getElementById("dayItems");
+        if (!list) return;
+        let wrap = null, entry = null, sx = 0, sy = 0, dx = 0, tracking = false, horizontal = false, moved = false;
+
+        const reset = () => {
+          tracking = false;
+          horizontal = false;
+          wrap = null;
+          entry = null;
+        };
+
+        list.addEventListener("pointerdown", (e) => {
+          const w = e.target && e.target.closest ? e.target.closest(".swipe-wrap") : null;
+          if (!w) return;
+          if (e.pointerType === "mouse" && e.button !== 0) return;
+          wrap = w;
+          entry = w.querySelector(".entry");
+          sx = e.clientX;
+          sy = e.clientY;
+          dx = 0;
+          tracking = true;
+          horizontal = false;
+          moved = false;
+          if (entry) entry.style.transition = "none";
+          closeSwipeRows(w.dataset.swipeId);
+        }, { passive: true });
+
+        list.addEventListener("pointermove", (e) => {
+          if (!tracking || !wrap) return;
+          const mx = e.clientX - sx;
+          const my = e.clientY - sy;
+          if (!horizontal) {
+            if (Math.abs(mx) < 10) return;
+            if (Math.abs(mx) <= Math.abs(my) * 1.2) {
+              tracking = false;
+              if (entry) { entry.style.transition = ""; entry.style.transform = ""; }
+              wrap = null;
+              entry = null;
+              return;
+            }
+            horizontal = true;
+          }
+          moved = true;
+          dx = mx;
+          const base = wrap.classList.contains("open") ? -SWIPE_DEL_W : 0;
+          const next = Math.max(-SWIPE_DEL_W - 24, Math.min(0, base + mx));
+          if (entry) entry.style.transform = `translateX(${next}px)`;
+          if (e.cancelable) e.preventDefault();
+        }, { passive: false });
+
+        list.addEventListener("pointerup", () => {
+          if (!tracking && !horizontal) { reset(); return; }
+          if (wrap && entry && horizontal) {
+            entry.style.transition = "";
+            const base = wrap.classList.contains("open") ? -SWIPE_DEL_W : 0;
+            const next = base + dx;
+            if (next <= -SWIPE_OPEN_MIN) {
+              wrap.classList.add("open");
+              entry.style.transform = `translateX(${-SWIPE_DEL_W}px)`;
+              state.swipeOpenId = wrap.dataset.swipeId;
+            } else {
+              wrap.classList.remove("open");
+              entry.style.transform = "";
+              if (state.swipeOpenId === wrap.dataset.swipeId) state.swipeOpenId = null;
+            }
+          }
+          reset();
+        });
+
+        list.addEventListener("pointercancel", () => {
+          if (entry) { entry.style.transition = ""; entry.style.transform = ""; }
+          reset();
+        });
+
+        // 스와이프 뒤의 click은 수정 시트를 열지 않고, 열린 행이 있으면 탭한 번은 닫기만 한다.
+        list.addEventListener("click", (e) => {
+          if (moved) {
+            moved = false;
+            if (e.cancelable) e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+          const delBtn = e.target && e.target.closest ? e.target.closest("[data-swipe-delete]") : null;
+          if (delBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            swipeDeleteItem(delBtn.dataset.swipeDelete);
+            return;
+          }
+          if (state.swipeOpenId) {
+            state.swipeOpenId = null;
+            closeSwipeRows(null);
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }, true);
+      }
+
+      document.getElementById("prevMonthBtn").addEventListener("click", () => {
+        shiftMonth(-1);
       });
 
       document.getElementById("nextMonthBtn").addEventListener("click", () => {
-        if (state.calMonth === 11) {
-          state.calYear++;
-          state.calMonth = 0;
-        } else {
-          state.calMonth++;
-        }
-        render();
+        shiftMonth(1);
       });
 
       document.getElementById("todayBtn").addEventListener("click", () => {
@@ -3324,9 +3607,23 @@
         document.getElementById("matchResultField").style.display = (!isPlan && isMatchSport) ? "block" : "none";
         document.getElementById("fitnessSetsField").style.display = (!isPlan && isFitness) ? "block" : "none";
         document.getElementById("customSportField").style.display = isOther ? "block" : "none";
-        document.getElementById("saveBtn").textContent = isPlan ? "운동 일정 저장하기" : "운동 기록 저장하기";
+        updateSheetActions();
         renderSetsUI();
         updatePaceHint();
+      }
+
+      // 수정 모드(editId 있음)면 하단 버튼이 [삭제][수정] 반반이 된다. 삭제는 한 번 더 확인한다.
+      function updateSheetActions() {
+        const editing = !!document.getElementById("editId").value;
+        const confirming = !!state.confirmSheetDelete;
+        const isPlan = state.formMode === "plan";
+        const delBtn = document.getElementById("deleteBtn");
+        const saveBtn = document.getElementById("saveBtn");
+        if (delBtn) delBtn.style.display = editing ? "block" : "none";
+        if (saveBtn) saveBtn.textContent = editing ? "수정" : (isPlan ? "운동 일정 저장하기" : "운동 기록 저장하기");
+        document.getElementById("sheetActions").style.display = confirming ? "none" : "flex";
+        document.getElementById("delConfirmRow").style.display = confirming ? "flex" : "none";
+        document.getElementById("delConfirmMsg").style.display = confirming ? "block" : "none";
       }
 
       function updatePaceHint() {
@@ -3658,6 +3955,7 @@
         const defaultMode = presetMode || (targetDate < todayStr() ? "done" : "plan");
         document.getElementById("sheetTitle").textContent = "운동 등록";
         document.getElementById("editId").value = "";
+        state.confirmSheetDelete = false;
         state.manualModePicked = false;
         state.formSport = state.filterSport !== "all" ? state.filterSport : "tennis";
         document.getElementById("customSportInput").value = "";
@@ -3683,6 +3981,7 @@
         if (!w) return;
         document.getElementById("sheetTitle").textContent = convertToDone ? "운동 완료 기록" : "수정하기";
         document.getElementById("editId").value = w.id;
+        state.confirmSheetDelete = false;
         state.manualModePicked = true;
         state.formSport = w.sport || "tennis";
         document.getElementById("customSportInput").value = w.customSport || "";
@@ -3722,9 +4021,45 @@
         const defaultMode = state.selectedDate < todayStr() ? "done" : "plan";
         openAddSheet(state.selectedDate, defaultMode);
       });
-      document.getElementById("closeSheetBtn").addEventListener("click", () => sheetBackdrop.classList.remove("open"));
+      document.getElementById("closeSheetBtn").addEventListener("click", () => {
+        state.confirmSheetDelete = false;
+        sheetBackdrop.classList.remove("open");
+      });
       sheetBackdrop.addEventListener("click", (e) => {
-        if (e.target === sheetBackdrop) sheetBackdrop.classList.remove("open");
+        if (e.target === sheetBackdrop) {
+          state.confirmSheetDelete = false;
+          sheetBackdrop.classList.remove("open");
+        }
+      });
+
+      // 수정 시트의 [삭제] → 인라인 확인 → 삭제
+      document.getElementById("deleteBtn").addEventListener("click", () => {
+        if (!document.getElementById("editId").value) return;
+        state.confirmSheetDelete = true;
+        updateSheetActions();
+      });
+      document.getElementById("delCancelBtn").addEventListener("click", () => {
+        state.confirmSheetDelete = false;
+        updateSheetActions();
+      });
+      document.getElementById("delConfirmBtn").addEventListener("click", async () => {
+        const id = document.getElementById("editId").value;
+        if (!id) return;
+        try {
+          await deleteWorkoutItem(id);
+          state.confirmSheetDelete = false;
+          state.confirmDeleteId = null;
+          document.getElementById("editId").value = "";
+          sheetBackdrop.classList.remove("open");
+          render();
+          showToast("삭제했어요");
+        } catch (err) {
+          state.confirmSheetDelete = false;
+          updateSheetActions();
+          state.syncError = "삭제에 실패했어요. 다시 시도해 주세요.";
+          render();
+          showToast("삭제에 실패했어요. 다시 시도해 주세요.");
+        }
       });
 
       const modeSwitchEl = document.getElementById("modeSwitch");
@@ -3868,6 +4203,8 @@
         e.target.value = "";
       });
 
+      bindCalendarSwipe();
+      bindDaySwipe();
       checkStorage();
       loadWorkouts();
       render();
