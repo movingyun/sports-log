@@ -330,7 +330,7 @@
       background: var(--bg);
       border: 0;
       padding: 5px 2px 6px;
-      min-height: 57px;
+      height: 58px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -2090,13 +2090,20 @@
         const calGrid = document.getElementById("calGrid");
         calGrid.innerHTML = cells.map((c, i) => {
           const items = byDate[c.date] || [];
-          const evs = items.slice(0, 2).map((w) => {
+          const eventHtml = (w) => {
             const sp = sportMap[w.sport] || sportMap.other;
             const ev = calEventText(w);
             const color = ev.plan ? "var(--accent)" : sp.color;
             return `<span class="cal-ev${ev.plan ? " plan" : ""}" style="--c:${color}">${escapeHtml(ev.text)}</span>`;
-          }).join("");
-          const more = items.length > 2 ? `<span class="cal-more">+${items.length - 2}</span>` : "";
+          };
+          let evs = "";
+          let more = "";
+          if (items.length > 2) {
+            evs = eventHtml(items[0]);
+            more = `<span class="cal-more">+${items.length - 1}</span>`;
+          } else {
+            evs = items.map(eventHtml).join("");
+          }
 
           const cls = [
             "cal-cell",
