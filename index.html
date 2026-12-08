@@ -145,7 +145,8 @@
       align-items: center;
       justify-content: space-between;
       gap: 6px;
-      padding: 7px 16px 5px;
+      padding: 7px 16px 6px;
+      border-bottom: 1px solid var(--hair-2);
     }
 
     .month-nav {
@@ -208,41 +209,6 @@
     }
 
     .today-chip:active { color: var(--text); }
-
-    .tabs {
-      display: flex;
-      gap: 2px;
-      padding: 0 8px;
-      border-bottom: 1px solid var(--hair-2);
-    }
-
-    .tab {
-      position: relative;
-      border: 0;
-      background: transparent;
-      color: var(--text-3);
-      font-size: 13.5px;
-      font-weight: 600;
-      padding: 9px 10px 11px;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-
-    .tab.active {
-      color: var(--text);
-      font-weight: 700;
-    }
-
-    .tab.active::after {
-      content: "";
-      position: absolute;
-      left: 10px;
-      right: 10px;
-      bottom: 0;
-      height: 2px;
-      border-radius: 2px 2px 0 0;
-      background: var(--accent);
-    }
 
     /* ---------------- Layout ---------------- */
     .scroll-body {
@@ -307,6 +273,7 @@
 
     .summary-bar .k-count b { color: var(--accent); }
     .summary-bar .k-run b { color: var(--running); }
+    .summary-bar .k-run b.zero { color: #6B7280; }
     .summary-bar .sep { color: #2A3034; font-size: 11px; }
 
     /* ---------------- Calendar ---------------- */
@@ -358,7 +325,9 @@
     .cal-cell.outside { opacity: 0.5; }
 
     .cal-cell.selected {
-      box-shadow: inset 0 0 0 1.5px var(--accent);
+      background: rgba(24, 212, 92, 0.14);
+      border: 1.5px solid rgba(24, 212, 92, 0.7);
+      border-radius: 8px;
     }
 
     .cal-day {
@@ -380,6 +349,11 @@
     }
 
     .cal-cell.today .cal-day-num {
+      width: 20px;
+      height: 20px;
+      min-width: 20px;
+      padding: 0;
+      border-radius: 999px;
       background: var(--accent);
       color: #04120A;
       font-weight: 800;
@@ -633,27 +607,6 @@
       white-space: nowrap;
     }
 
-    .entry-actions {
-      display: flex;
-      align-items: center;
-      gap: 2px;
-      margin-top: 1px;
-    }
-
-    .link-btn {
-      border: 0;
-      background: transparent;
-      color: var(--text-3);
-      font-size: 11px;
-      font-weight: 600;
-      padding: 3px 6px;
-      border-radius: 5px;
-      cursor: pointer;
-    }
-
-    .link-btn:active { background: #14171A; color: var(--text); }
-    .link-btn.danger { color: var(--danger); background: var(--danger-soft); }
-
     /* ---------------- All / history view ---------------- */
     .list-head {
       display: flex;
@@ -665,10 +618,13 @@
 
     .filter-strip {
       display: flex;
-      gap: 6px;
+      flex-wrap: nowrap;
+      gap: 5px;
       overflow-x: auto;
-      padding: 13px 16px 10px;
+      padding: 12px 16px 9px;
       scrollbar-width: none;
+      -webkit-mask-image: linear-gradient(to right, #000 85%, transparent 100%);
+      mask-image: linear-gradient(to right, #000 85%, transparent 100%);
     }
 
     .filter-strip::-webkit-scrollbar { display: none; }
@@ -678,8 +634,8 @@
       background: #0A0B0C;
       color: var(--text-2);
       border-radius: 999px;
-      padding: 6px 11px;
-      font-size: 12px;
+      padding: 4px 9px;
+      font-size: 11.5px;
       font-weight: 600;
       white-space: nowrap;
       cursor: pointer;
@@ -715,6 +671,10 @@
     .log-list {
       display: flex;
       flex-direction: column;
+      min-width: 0;
+    }
+
+    .list-day-rows {
       min-width: 0;
     }
 
@@ -835,6 +795,9 @@
       line-height: 1.15;
     }
 
+    .stat-value.is-km { color: var(--running); }
+    .stat-value.zero { color: #6B7280; }
+
     .stat-unit {
       font-size: 11px;
       font-weight: 600;
@@ -882,6 +845,10 @@
     .sport-card.selected {
       border-color: var(--sport-color, var(--accent));
       background: #0A0F0B;
+    }
+
+    .sport-card.is-zero {
+      opacity: 0.38;
     }
 
     .sport-card-top {
@@ -1021,8 +988,11 @@
       background: var(--panel);
       border-top: 1px solid #262B2F;
       border-radius: 20px 20px 0 0;
-      padding: 10px 16px calc(20px + env(safe-area-inset-bottom));
+      padding: 0 16px calc(20px + env(safe-area-inset-bottom));
     }
+
+    /* 하단 고정 버튼이 바닥에 붙도록 시트 아래 여백은 버튼이 가진다 */
+    .sheet.has-foot { padding-bottom: 0; }
 
     .sheet-handle {
       width: 36px;
@@ -1059,6 +1029,33 @@
       place-items: center;
       padding: 0;
     }
+
+    /* 시트 상단(손잡이·제목·닫기)은 안쪽을 스크롤해도 위에 고정된다 */
+    .sheet-top {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      margin: 0 -16px 12px;
+      padding: 10px 16px 10px;
+      background: #111214;
+      border-bottom: 1px solid var(--hair);
+    }
+
+    .sheet-top .sheet-handle { margin: 0 auto 10px; }
+    .sheet-top .sheet-head { margin-bottom: 0; }
+
+    /* 시트 하단 액션 버튼은 안쪽을 스크롤해도 아래에 고정된다 */
+    .sheet-foot {
+      position: sticky;
+      bottom: 0;
+      z-index: 20;
+      margin: 8px -16px 0;
+      padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+      background: #111214;
+      border-top: 1px solid var(--hair);
+    }
+
+    .sheet-foot .sheet-actions { margin-top: 0; }
 
     .mode-switch {
       display: grid;
@@ -1614,13 +1611,6 @@
               <path d="M20.2 20.2 16.6 16.6" />
             </svg>
           </button>
-          <button class="icon-btn" id="headerBackupBtn" type="button" aria-label="백업 · 복원 열기">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 3v10" />
-              <path d="M8.4 9.6 12 13.2l3.6-3.6" />
-              <path d="M4 15v3.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V15" />
-            </svg>
-          </button>
         </div>
       </header>
 
@@ -1639,12 +1629,6 @@
           <button class="today-chip" id="todayBtn" type="button">오늘</button>
         </div>
       </div>
-
-      <nav class="tabs" role="tablist" aria-label="화면 선택">
-        <button class="tab active" type="button" role="tab" aria-selected="true" data-view="calendar">달력</button>
-        <button class="tab" type="button" role="tab" aria-selected="false" data-view="all">일일/전체</button>
-        <button class="tab" type="button" role="tab" aria-selected="false" data-view="summary">종합</button>
-      </nav>
     </div>
 
     <main class="scroll-body">
@@ -1712,7 +1696,7 @@
             </div>
             <div class="stat-box">
               <div class="stat-label">러닝 거리</div>
-              <div class="stat-value"><span id="totalDist">0</span><span class="stat-unit">km</span></div>
+              <div class="stat-value is-km" id="totalDistBox"><span id="totalDist">0</span><span class="stat-unit">km</span></div>
             </div>
           </div>
 
@@ -1760,11 +1744,13 @@
 
   <!-- Workout sheet -->
   <div class="sheet-backdrop" id="sheetBackdrop" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
-    <div class="sheet">
-      <div class="sheet-handle"></div>
-      <div class="sheet-head">
-        <h3 class="sheet-title" id="sheetTitle">운동 등록</h3>
-        <button class="close-btn" id="closeSheetBtn" type="button" aria-label="닫기">✕</button>
+    <div class="sheet has-foot">
+      <div class="sheet-top">
+        <div class="sheet-handle"></div>
+        <div class="sheet-head">
+          <h3 class="sheet-title" id="sheetTitle">운동 등록</h3>
+          <button class="close-btn" id="closeSheetBtn" type="button" aria-label="닫기">✕</button>
+        </div>
       </div>
 
       <form id="workoutForm">
@@ -1851,14 +1837,16 @@
           </div>
         </div>
 
-        <p class="del-confirm-msg" id="delConfirmMsg" style="display:none;">이 기록을 삭제할까요? 되돌릴 수 없어요.</p>
-        <div class="sheet-actions" id="sheetActions">
-          <button class="save-btn danger" id="deleteBtn" type="button" style="display:none;">삭제</button>
-          <button class="save-btn" id="saveBtn" type="submit">저장하기</button>
-        </div>
-        <div class="sheet-actions" id="delConfirmRow" style="display:none;">
-          <button class="save-btn ghost" id="delCancelBtn" type="button">취소</button>
-          <button class="save-btn danger solid" id="delConfirmBtn" type="button">삭제 확인</button>
+        <div class="sheet-foot" id="sheetFoot">
+          <p class="del-confirm-msg" id="delConfirmMsg" style="display:none;">이 기록을 삭제할까요? 되돌릴 수 없어요.</p>
+          <div class="sheet-actions" id="sheetActions">
+            <button class="save-btn danger" id="deleteBtn" type="button" style="display:none;">삭제</button>
+            <button class="save-btn" id="saveBtn" type="submit">저장하기</button>
+          </div>
+          <div class="sheet-actions" id="delConfirmRow" style="display:none;">
+            <button class="save-btn ghost" id="delCancelBtn" type="button">취소</button>
+            <button class="save-btn danger solid" id="delConfirmBtn" type="button">삭제 확인</button>
+          </div>
         </div>
       </form>
     </div>
@@ -1867,10 +1855,12 @@
   <!-- Backup sheet -->
   <div class="sheet-backdrop" id="backupBackdrop" role="dialog" aria-modal="true" aria-labelledby="backupTitle">
     <div class="sheet">
-      <div class="sheet-handle"></div>
-      <div class="sheet-head">
-        <h3 class="sheet-title" id="backupTitle">백업 · 복원</h3>
-        <button class="close-btn" id="closeBackupBtn" type="button" aria-label="닫기">✕</button>
+      <div class="sheet-top">
+        <div class="sheet-handle"></div>
+        <div class="sheet-head">
+          <h3 class="sheet-title" id="backupTitle">백업 · 복원</h3>
+          <button class="close-btn" id="closeBackupBtn" type="button" aria-label="닫기">✕</button>
+        </div>
       </div>
       <p class="data-desc">기록은 이 브라우저에만 저장됩니다. 기기를 바꾸거나 브라우저 데이터를 지우기 전에 JSON 파일로 백업해 두세요. 불러오기는 지금 기록에 더해지고, 같은 기록(id)은 백업 파일 내용으로 바뀝니다.</p>
       <div class="data-actions">
@@ -2970,12 +2960,12 @@
         if (selItems.length === 0) {
           dayItemsEl.innerHTML = `<div class="day-empty">이 날 등록된 운동 일정이나 기록이 없어요.</div>`;
         } else {
-          dayItemsEl.innerHTML = selItems.map((w) => entryHtml(w, false, true)).join("");
+          dayItemsEl.innerHTML = selItems.map((w) => entryHtml(w, true, false)).join("");
         }
       }
 
       /* ---------------- Entry rows ---------------- */
-      function entryHtml(w, withActions, swipeable) {
+      function entryHtml(w, swipeable, showMemo) {
         const sp = sportMap[w.sport] || sportMap.other;
         const label = sportFullLabel(w);
         const isPlan = w.status === "plan";
@@ -3005,26 +2995,11 @@
           sub = tRange;
         }
 
-        const memoHtml = (withActions && w.memo)
+        const memoHtml = (showMemo && w.memo)
           ? `<p class="entry-memo">${escapeHtml(w.memo)}</p>`
           : "";
 
-        let actionsHtml = "";
-        if (withActions) {
-          const isConfirming = state.confirmDeleteId === w.id;
-          actionsHtml = `
-            <div class="entry-actions">
-              ${isPlan ? `<button class="link-btn" type="button" data-complete="${escapeHtml(w.id)}">완료</button>` : ""}
-              <button class="link-btn" type="button" data-edit="${escapeHtml(w.id)}">수정</button>
-              ${isConfirming
-                ? `<button class="link-btn danger" type="button" data-confirm-del="${escapeHtml(w.id)}">정말 삭제</button>
-                   <button class="link-btn" type="button" data-cancel-del="1">취소</button>`
-                : `<button class="link-btn" type="button" data-del="${escapeHtml(w.id)}">삭제</button>`}
-            </div>
-          `;
-        }
-
-        const sideAction = (!withActions && isPlan)
+        const sideAction = isPlan
           ? `<button class="mini-done" type="button" data-complete="${escapeHtml(w.id)}">완료</button>`
           : "";
 
@@ -3035,7 +3010,6 @@
               <div class="entry-title">${escapeHtml(label)}${w.place ? `<span class="entry-place"> · ${escapeHtml(w.place)}</span>` : ""}</div>
               ${tags.length ? `<div class="entry-tags">${tags.join("")}</div>` : ""}
               ${memoHtml}
-              ${actionsHtml}
             </div>
             <div class="entry-side">
               <span class="entry-val">${escapeHtml(val)}</span>
@@ -3067,6 +3041,8 @@
         setText("barSessions", String(done.length));
         setText("barTime", mins >= 60 ? `${Number((mins / 60).toFixed(1))}시간` : `${mins}분`);
         setText("barDist", String(Number(km.toFixed(2))));
+        const barDistEl = document.getElementById("barDist");
+        if (barDistEl) barDistEl.classList.toggle("zero", !(km > 0));
       }
 
       /* ---------------- Views ---------------- */
@@ -3074,11 +3050,6 @@
         const v = state.view;
         document.querySelectorAll("[data-view-section]").forEach((el) => {
           el.hidden = el.dataset.viewSection !== v;
-        });
-        document.querySelectorAll(".tab").forEach((t) => {
-          const on = t.dataset.view === v;
-          t.classList.toggle("active", on);
-          if (t.setAttribute) t.setAttribute("aria-selected", on ? "true" : "false");
         });
         document.querySelectorAll(".nav-btn[data-nav]").forEach((b) => {
           b.classList.toggle("active", b.dataset.nav === v);
@@ -3128,6 +3099,8 @@
           document.getElementById("totalTimeUnit").textContent = "분";
         }
         document.getElementById("totalDist").textContent = Number(totalKm.toFixed(2));
+        const totalDistBox = document.getElementById("totalDistBox");
+        if (totalDistBox) totalDistBox.classList.toggle("zero", !(totalKm > 0));
 
         // Distribution bar
         const distBar = document.getElementById("distBar");
@@ -3142,9 +3115,17 @@
           }).join("");
         }
 
-        // Sport summary grid
+        // Sport summary grid: 기록이 많은 종목이 앞으로, 0회는 뒤로 (동률은 기본 순서)
+        const cntBySport = {};
+        periodLogs.forEach((w) => { cntBySport[w.sport] = (cntBySport[w.sport] || 0) + 1; });
+        const orderedSports = SPORTS.slice().sort((a, b) => {
+          const ca = cntBySport[a.id] || 0;
+          const cb = cntBySport[b.id] || 0;
+          if (ca !== cb) return cb - ca;
+          return SPORTS.indexOf(a) - SPORTS.indexOf(b);
+        });
         const sportGrid = document.getElementById("sportGrid");
-        sportGrid.innerHTML = SPORTS.map((sp) => {
+        sportGrid.innerHTML = orderedSports.map((sp) => {
           const items = periodLogs.filter((w) => w.sport === sp.id);
           const cnt = items.length;
           const mins = items.reduce((a, w) => a + (Number(w.duration) || 0), 0);
@@ -3190,7 +3171,7 @@
             if (setCount > 0) detail = `<strong>${setCount}세트</strong> · ${formatDuration(mins)}`;
           }
           return `
-            <button class="sport-card ${isSelected ? "selected" : ""}" type="button" data-sport="${sp.id}" style="--sport-color:${sp.color};--sport-soft:${sp.soft};">
+            <button class="sport-card ${isSelected ? "selected" : ""}${cnt === 0 ? " is-zero" : ""}" type="button" data-sport="${sp.id}" style="--sport-color:${sp.color};--sport-soft:${sp.soft};">
               <div class="sport-card-top">
                 <span class="sport-card-name">${sp.emoji} ${sp.name}</span>
                 <span class="sport-card-cnt">${cnt}회</span>
@@ -3217,10 +3198,19 @@
         });
         const periodAll = filterByPeriod(allSorted);
 
+        // 전체 칩은 맨 앞 고정, 종목 칩은 지금 기간 안 기록이 많은 순서로 (동률은 기본 순서)
         const filterStrip = document.getElementById("filterStrip");
-        const chips = [{ id: "all", name: "전체", emoji: "📋" }, ...SPORTS];
+        const countBySport = {};
+        periodAll.forEach((w) => { countBySport[w.sport] = (countBySport[w.sport] || 0) + 1; });
+        const chips = [
+          { id: "all", name: "전체", emoji: "📋" },
+          ...SPORTS
+            .map((sp, idx) => ({ sp, idx, cnt: countBySport[sp.id] || 0 }))
+            .sort((a, b) => (b.cnt - a.cnt) || (a.idx - b.idx))
+            .map((x) => x.sp)
+        ];
         filterStrip.innerHTML = chips.map((c) => {
-          const cnt = c.id === "all" ? periodAll.length : periodAll.filter((w) => w.sport === c.id).length;
+          const cnt = c.id === "all" ? periodAll.length : (countBySport[c.id] || 0);
           return `<button class="filter-chip ${state.filterSport === c.id ? "active" : ""}" type="button" data-filter="${c.id}">${c.emoji} ${c.name} ${cnt}</button>`;
         }).join("");
 
@@ -3282,7 +3272,7 @@
                   <span>${escapeHtml(head)}</span>
                   <span class="cnt">${rows.length}건</span>
                 </div>
-                ${rows.map((w) => entryHtml(w, true)).join("")}
+                <div class="list-day-rows">${rows.map((w) => entryHtml(w, true, true)).join("")}</div>
               </div>
             `;
           }).join("");
@@ -3294,41 +3284,6 @@
       function bindEntryActions() {
         document.querySelectorAll("[data-open]").forEach((el) => {
           el.addEventListener("click", () => openEditSheet(el.dataset.open));
-        });
-        document.querySelectorAll("[data-edit]").forEach((btn) => {
-          btn.addEventListener("click", (e) => {
-            if (e && e.stopPropagation) e.stopPropagation();
-            openEditSheet(btn.dataset.edit);
-          });
-        });
-        document.querySelectorAll("[data-del]").forEach((btn) => {
-          btn.addEventListener("click", (e) => {
-            if (e && e.stopPropagation) e.stopPropagation();
-            state.confirmDeleteId = btn.dataset.del;
-            render();
-          });
-        });
-        document.querySelectorAll("[data-cancel-del]").forEach((btn) => {
-          btn.addEventListener("click", (e) => {
-            if (e && e.stopPropagation) e.stopPropagation();
-            state.confirmDeleteId = null;
-            render();
-          });
-        });
-        document.querySelectorAll("[data-confirm-del]").forEach((btn) => {
-          btn.addEventListener("click", async (e) => {
-            if (e && e.stopPropagation) e.stopPropagation();
-            const delId = btn.dataset.confirmDel;
-            try {
-              await deleteWorkoutItem(delId);
-              state.confirmDeleteId = null;
-              render();
-            } catch (err) {
-              state.syncError = "삭제에 실패했어요. 다시 시도해 주세요.";
-              state.confirmDeleteId = null;
-              render();
-            }
-          });
         });
         document.querySelectorAll("[data-complete]").forEach((btn) => {
           btn.addEventListener("click", (e) => {
@@ -3397,7 +3352,7 @@
       }
 
       function closeSwipeRows(exceptId) {
-        document.querySelectorAll("#dayItems .swipe-wrap.open").forEach((wrap) => {
+        document.querySelectorAll("#dayItems .swipe-wrap.open, #logList .swipe-wrap.open").forEach((wrap) => {
           if (exceptId && wrap.dataset.swipeId === exceptId) return;
           wrap.classList.remove("open");
           const ent = wrap.querySelector(".entry");
@@ -3425,8 +3380,7 @@
       const SWIPE_DEL_W = 70;
       const SWIPE_OPEN_MIN = 40;
 
-      function bindDaySwipe() {
-        const list = document.getElementById("dayItems");
+      function bindSwipeList(list) {
         if (!list) return;
         let wrap = null, entry = null, sx = 0, sy = 0, dx = 0, tracking = false, horizontal = false, moved = false;
 
@@ -3546,12 +3500,7 @@
         openAddSheet(state.selectedDate, defaultMode);
       });
 
-      // Tabs
-      document.querySelectorAll(".tab").forEach((tab) => {
-        tab.addEventListener("click", () => goView(tab.dataset.view));
-      });
-
-      // Bottom nav
+      // 하단 바 하나로 화면을 바꾼다 (상단 탭 없음)
       document.getElementById("jumpCalBtn").addEventListener("click", () => goView("calendar"));
       document.getElementById("jumpAllBtn").addEventListener("click", () => goView("all"));
       document.getElementById("jumpSummaryBtn").addEventListener("click", () => goView("summary"));
@@ -3694,7 +3643,6 @@
       function openBackupSheet() {
         openSheetModal(backupBackdrop);
       }
-      document.getElementById("headerBackupBtn").addEventListener("click", openBackupSheet);
       document.getElementById("navBackupBtn").addEventListener("click", openBackupSheet);
       document.getElementById("closeBackupBtn").addEventListener("click", () => closeSheetModal(backupBackdrop));
       backupBackdrop.addEventListener("click", (e) => {
@@ -4347,7 +4295,8 @@
       });
 
       bindCalendarSwipe();
-      bindDaySwipe();
+      bindSwipeList(document.getElementById("dayItems"));
+      bindSwipeList(document.getElementById("logList"));
       bindAllSheetPulls();
       checkStorage();
       loadWorkouts();
