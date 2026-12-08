@@ -1,0 +1,2926 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>운동 기록장</title>
+  <meta name="description" content="테니스·배드민턴·러닝·축구 기록을 한 곳에 모으는 운동 기록장. 기록은 이 브라우저에만 저장됩니다." />
+  <meta name="theme-color" content="#16a34a" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0e120f" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='88'%3E%F0%9F%8F%8B%EF%B8%8F%3C/text%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #f4f5f2;
+      --surface: #ffffff;
+      --surface-2: #eef0eb;
+      --text: #141814;
+      --muted: #687266;
+      --border: #e1e5dc;
+      --accent: #16a34a;
+      --accent-soft: rgba(22, 163, 74, 0.12);
+      --tennis: #16a34a;
+      --tennis-soft: rgba(22, 163, 74, 0.13);
+      --badminton: #0284c7;
+      --badminton-soft: rgba(2, 132, 199, 0.13);
+      --running: #ea580c;
+      --running-soft: rgba(234, 88, 12, 0.13);
+      --soccer: #4f46e5;
+      --soccer-soft: rgba(79, 70, 229, 0.13);
+      --other: #d97706;
+      --other-soft: rgba(217, 119, 6, 0.13);
+      --danger: #dc2626;
+      --danger-soft: rgba(220, 38, 38, 0.12);
+      --shadow: 0 2px 10px rgba(16, 24, 16, 0.05);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0e120f;
+        --surface: #181e19;
+        --surface-2: #222923;
+        --text: #f2f6f0;
+        --muted: #98a496;
+        --border: #2a332b;
+        --accent: #22c55e;
+        --accent-soft: rgba(34, 197, 94, 0.18);
+        --tennis: #22c55e;
+        --tennis-soft: rgba(34, 197, 94, 0.18);
+        --badminton: #38bdf8;
+        --badminton-soft: rgba(56, 189, 248, 0.18);
+        --running: #fb923c;
+        --running-soft: rgba(251, 146, 60, 0.18);
+        --soccer: #818cf8;
+        --soccer-soft: rgba(129, 140, 248, 0.18);
+        --other: #fbbf24;
+        --other-soft: rgba(251, 191, 36, 0.18);
+        --danger: #f87171;
+        --danger-soft: rgba(248, 113, 113, 0.16);
+        --shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+      }
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      max-width: 100%;
+      overflow-x: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app-shell {
+      width: 100%;
+      max-width: 540px;
+      margin: 0 auto;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .app-header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: color-mix(in srgb, var(--bg) 88%, transparent);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      padding: 12px 16px 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .app-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .header-title {
+      margin: 0;
+      font-family: "Do Hyeon", "Jua", "Pretendard", sans-serif;
+      font-size: 21px;
+      font-weight: 400;
+      line-height: 1.1;
+      white-space: nowrap;
+    }
+
+    .period-pills {
+      display: inline-flex;
+      background: var(--surface-2);
+      padding: 3px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .period-pill {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 5px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .period-pill.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    }
+
+    .scroll-body {
+      flex: 1;
+      padding: 14px 14px calc(102px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .card {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 15px;
+      box-shadow: var(--shadow);
+      min-width: 0;
+    }
+
+    /* Calendar UI */
+    .cal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .cal-month-nav {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .cal-nav-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+    }
+
+    .cal-month-title {
+      font-family: "JetBrains Mono", "Pretendard", sans-serif;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .cal-today-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .cal-weekdays {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      text-align: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .cal-weekdays span:first-child { color: #ef4444; }
+    .cal-weekdays span:last-child { color: #3b82f6; }
+
+    .cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 4px;
+    }
+
+    .cal-cell {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text);
+      border-radius: 11px;
+      min-height: 46px;
+      padding: 4px 2px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 4px;
+      cursor: pointer;
+      font-family: inherit;
+      min-width: 0;
+    }
+
+    .cal-cell.outside {
+      opacity: 0.35;
+    }
+
+    .cal-cell.today .cal-day-num {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .cal-cell.selected {
+      background: var(--text);
+      color: var(--bg);
+    }
+
+    .cal-cell.selected.today .cal-day-num {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .cal-day-num {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+
+    .cal-dots {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      flex-wrap: wrap;
+      max-width: 100%;
+      min-height: 8px;
+    }
+
+    .cal-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--dot-color, var(--accent));
+    }
+
+    .cal-dot.plan {
+      background: transparent;
+      border: 1.5px solid var(--dot-color, var(--accent));
+    }
+
+    .cal-legend {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 10px;
+      padding-top: 9px;
+      border-top: 1px dashed var(--border);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .legend-items {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    /* Day agenda card under calendar */
+    .day-agenda {
+      margin-top: 12px;
+      background: var(--surface-2);
+      border-radius: 14px;
+      padding: 12px;
+    }
+
+    .day-agenda-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .day-agenda-title {
+      font-size: 13.5px;
+      font-weight: 800;
+    }
+
+    .day-add-btn {
+      border: 0;
+      background: var(--accent);
+      color: #fff;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .day-items {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .day-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3.5px solid var(--sport-color, var(--accent));
+      border-radius: 11px;
+      padding: 9px 11px;
+      font-size: 13px;
+    }
+
+    .day-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 3px;
+    }
+
+    .day-item-memo {
+      margin: 4px 0 0;
+      font-size: 12.5px;
+      color: var(--muted);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .day-empty {
+      font-size: 12.5px;
+      color: var(--muted);
+      text-align: center;
+      padding: 8px 4px;
+    }
+
+    /* Section headings & Summary */
+    .sec-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 11px;
+    }
+
+    .sec-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+
+    .sec-sub {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .hero-stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .stat-box {
+      background: var(--surface-2);
+      border-radius: 13px;
+      padding: 10px 8px;
+      text-align: center;
+      min-width: 0;
+    }
+
+    .stat-label {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+
+    .stat-value {
+      font-family: "JetBrains Mono", "Pretendard", monospace;
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .stat-unit {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-left: 1px;
+    }
+
+    .dist-bar {
+      display: flex;
+      height: 7px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--surface-2);
+      gap: 2px;
+      margin-bottom: 12px;
+    }
+
+    .dist-seg {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+
+    .sport-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .sport-card {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: 14px;
+      padding: 11px;
+      text-align: left;
+      font-family: inherit;
+      color: var(--text);
+      cursor: pointer;
+      min-width: 0;
+      transition: transform 0.1s, border-color 0.15s;
+    }
+
+    .sport-card:active {
+      transform: scale(0.98);
+    }
+
+    .sport-card.selected {
+      border-color: var(--sport-color, var(--accent));
+      background: var(--sport-soft, var(--accent-soft));
+    }
+
+    .sport-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      margin-bottom: 5px;
+    }
+
+    .sport-card-name {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 13px;
+      font-weight: 700;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sport-card-cnt {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--sport-color, var(--accent));
+      flex-shrink: 0;
+    }
+
+    .sport-card-meta {
+      font-size: 11.5px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sport-card-meta strong {
+      color: var(--text);
+    }
+
+    .filter-strip {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding: 2px 0;
+      scrollbar-width: none;
+      max-width: 100%;
+    }
+    .filter-strip::-webkit-scrollbar { display: none; }
+
+    .filter-chip {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .filter-chip.active {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+    }
+
+    .search-input {
+      width: 100%;
+      max-width: 100%;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-family: inherit;
+      font-size: 13.5px;
+      outline: none;
+    }
+
+    .search-input:focus {
+      border-color: var(--accent);
+    }
+
+    .log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .log-card {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--sport-color, var(--accent));
+      border-radius: 15px;
+      padding: 13px;
+      box-shadow: var(--shadow);
+      min-width: 0;
+    }
+
+    .log-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+
+    .log-badges {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .sport-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--sport-soft, var(--accent-soft));
+      color: var(--sport-color, var(--accent));
+    }
+
+    .intensity-badge {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--surface-2);
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+
+    .plan-badge {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+
+    .log-date {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11.5px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .log-metrics {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 5px;
+    }
+
+    .log-place {
+      font-weight: 500;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .log-memo {
+      margin: 4px 0 0;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      font-size: 13px;
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .log-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .done-btn {
+      border: 0;
+      background: var(--accent);
+      color: #fff;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .text-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 9px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .text-btn.danger {
+      color: var(--danger);
+      background: var(--danger-soft);
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 30px 14px;
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: 16px;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+
+    .empty-state strong {
+      display: block;
+      color: var(--text);
+      font-size: 15px;
+      margin-bottom: 4px;
+    }
+
+    .coach-link {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 12px;
+      border-radius: 14px;
+      background: var(--surface);
+      color: var(--text);
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 700;
+      border: 1px solid var(--border);
+    }
+
+    .bottom-bar {
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: 0;
+      width: 100%;
+      max-width: 540px;
+      z-index: 30;
+      background: color-mix(in srgb, var(--surface) 92%, transparent);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-top: 1px solid var(--border);
+      padding: 8px 14px calc(10px + env(safe-area-inset-bottom));
+      display: grid;
+      grid-template-columns: 1fr 1.4fr 1fr;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .nav-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 6px 4px;
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      cursor: pointer;
+    }
+
+    .nav-btn span.ico {
+      font-size: 17px;
+      line-height: 1;
+    }
+
+    .add-cta {
+      border: 0;
+      background: var(--accent);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 800;
+      padding: 11px 12px;
+      border-radius: 14px;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(22, 163, 74, 0.3);
+      white-space: nowrap;
+    }
+
+    .add-cta:active {
+      transform: scale(0.97);
+    }
+
+    /* Bottom Sheet */
+    .sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.5);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 60;
+    }
+
+    .sheet-backdrop.open {
+      display: flex;
+    }
+
+    .sheet {
+      width: 100%;
+      max-width: 540px;
+      max-height: 90dvh;
+      overflow-y: auto;
+      overflow-x: hidden;
+      background: var(--surface);
+      border-radius: 22px 22px 0 0;
+      padding: 12px 16px calc(20px + env(safe-area-inset-bottom));
+      box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.25);
+    }
+
+    .sheet-handle {
+      width: 38px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--border);
+      margin: 0 auto 12px;
+    }
+
+    .sheet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .sheet-title {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 800;
+    }
+
+    .close-btn {
+      border: 0;
+      background: var(--surface-2);
+      color: var(--text);
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      font-size: 15px;
+      cursor: pointer;
+    }
+
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: var(--surface-2);
+      padding: 4px;
+      border-radius: 12px;
+      margin-bottom: 13px;
+    }
+
+    .mode-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 8px 6px;
+      border-radius: 9px;
+      cursor: pointer;
+    }
+
+    .mode-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+    }
+
+    .field {
+      margin-bottom: 12px;
+      min-width: 0;
+    }
+
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    .sport-picker {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .sport-opt {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 11px;
+      padding: 9px 4px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sport-opt.active {
+      border-color: var(--sport-color, var(--accent));
+      background: var(--sport-soft, var(--accent-soft));
+      color: var(--sport-color, var(--accent));
+    }
+
+    .input, .textarea {
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      border-radius: 11px;
+      padding: 10px 11px;
+      font-family: inherit;
+      font-size: 14px;
+      outline: none;
+      -webkit-appearance: none;
+    }
+
+    .input:focus, .textarea:focus {
+      border-color: var(--accent);
+    }
+
+    .textarea {
+      min-height: 78px;
+      resize: vertical;
+    }
+
+    .row-2 {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 8px;
+    }
+
+    .quick-mins {
+      display: flex;
+      gap: 5px;
+      margin-top: 6px;
+      flex-wrap: wrap;
+    }
+
+    .mini-chip {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .intensity-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .intensity-opt {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 8px 4px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .intensity-opt.active {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+    }
+
+    .save-btn {
+      width: 100%;
+      border: 0;
+      background: var(--accent);
+      color: #fff;
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 800;
+      padding: 13px;
+      border-radius: 13px;
+      cursor: pointer;
+      margin-top: 4px;
+    }
+
+    .pace-hint {
+      font-size: 11.5px;
+      color: var(--running);
+      font-weight: 700;
+      margin-top: 4px;
+    }
+
+    .result-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .result-opt {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 8px 4px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .result-opt[data-res="win"].active {
+      background: var(--tennis-soft);
+      color: var(--tennis);
+      border-color: var(--tennis);
+    }
+
+    .result-opt[data-res="loss"].active {
+      background: var(--danger-soft);
+      color: var(--danger);
+      border-color: var(--danger);
+    }
+
+    .result-opt[data-res="draw"].active {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+    }
+
+    .result-badge {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+
+    .result-badge.win {
+      background: var(--tennis-soft);
+      color: var(--tennis);
+    }
+
+    .result-badge.loss {
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    .result-badge.draw {
+      background: var(--surface-2);
+      color: var(--muted);
+    }
+
+    .matches-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      margin-bottom: 7px;
+    }
+
+    .match-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 8px;
+      min-width: 0;
+    }
+
+    .match-row-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .match-score {
+      width: 100%;
+      min-width: 0;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-family: inherit;
+      font-size: 12.5px;
+      outline: none;
+    }
+
+    .match-score:focus {
+      border-color: var(--accent);
+    }
+
+    .match-board-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 44px auto 44px minmax(0, 1fr);
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .match-team-inp {
+      width: 100%;
+      min-width: 0;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 7px;
+      font-family: inherit;
+      font-size: 12.5px;
+      outline: none;
+    }
+
+    .match-team-inp:focus,
+    .match-num-inp:focus {
+      border-color: var(--accent);
+    }
+
+    .match-num-inp {
+      width: 100%;
+      min-width: 0;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 4px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 13px;
+      font-weight: 800;
+      text-align: center;
+      outline: none;
+    }
+
+    .match-colon {
+      font-family: "JetBrains Mono", monospace;
+      font-weight: 800;
+      color: var(--muted);
+      font-size: 13px;
+      text-align: center;
+    }
+
+    .match-row-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .scoreboard-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-top: 6px;
+    }
+
+    .scoreboard-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--surface-2);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 12.5px;
+      min-width: 0;
+    }
+
+    .place-suggest-wrap {
+      position: relative;
+      min-width: 0;
+    }
+
+    .place-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 6px;
+    }
+
+    .place-chip {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 4px 9px;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .place-ac-list {
+      margin-top: 5px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      display: none;
+    }
+
+    .place-ac-list.open {
+      display: block;
+    }
+
+    .place-ac-item {
+      width: 100%;
+      border: 0;
+      border-bottom: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      text-align: left;
+      padding: 9px 11px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .place-ac-item:last-child {
+      border-bottom: 0;
+    }
+
+    .place-ac-item:active {
+      background: var(--surface-2);
+    }
+
+    .place-ac-tag {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+
+    .scoreboard-main {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .sb-team {
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 38%;
+    }
+
+    .sb-score {
+      font-family: "JetBrains Mono", monospace;
+      font-weight: 800;
+      font-size: 13.5px;
+      color: var(--text);
+      flex-shrink: 0;
+    }
+
+    .match-opp {
+      flex: 1;
+      min-width: 0;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-family: inherit;
+      font-size: 12.5px;
+      outline: none;
+    }
+
+    .match-opp:focus {
+      border-color: var(--accent);
+    }
+
+    .match-res-group {
+      display: inline-flex;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+
+    .match-res-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      border-radius: 7px;
+      padding: 5px 8px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .match-res-btn[data-res="win"].active {
+      background: var(--tennis-soft);
+      color: var(--tennis);
+      border-color: var(--tennis);
+    }
+
+    .match-res-btn[data-res="loss"].active {
+      background: var(--danger-soft);
+      color: var(--danger);
+      border-color: var(--danger);
+    }
+
+    .match-res-btn[data-res="draw"].active {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+    }
+
+    .match-del-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 14px;
+      padding: 4px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .add-match-btn {
+      width: 100%;
+      border: 1px dashed var(--border);
+      background: transparent;
+      color: var(--text);
+      border-radius: 10px;
+      padding: 8px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .match-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 5px;
+    }
+
+    .match-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      color: var(--text);
+    }
+
+    .match-chip.win { background: var(--tennis-soft); color: var(--tennis); }
+    .match-chip.loss { background: var(--danger-soft); color: var(--danger); }
+
+    /* Desktop / web container */
+    @media (min-width: 600px) {
+      .app-shell {
+        border-left: 1px solid var(--border);
+        border-right: 1px solid var(--border);
+        box-shadow: 0 0 70px rgba(16, 24, 16, 0.07);
+        background: var(--bg);
+      }
+    }
+
+    /* Backup / restore card */
+    .data-card {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .data-title {
+      font-size: 13.5px;
+      font-weight: 800;
+    }
+
+    .data-desc {
+      margin: 0;
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+
+    .data-actions {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 8px;
+    }
+
+    .data-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 10px 8px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .data-btn.primary {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: transparent;
+    }
+
+    .data-btn:active {
+      transform: scale(0.98);
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(86px + env(safe-area-inset-bottom));
+      transform: translate(-50%, 10px);
+      background: var(--text);
+      color: var(--bg);
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 10px 15px;
+      border-radius: 999px;
+      max-width: 88vw;
+      text-align: center;
+      z-index: 80;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="header-left">
+        <div class="app-icon" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
+            <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
+            <path d="M4 22h16"/>
+            <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
+            <path d="M14 14.66V17c0 .55-.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
+            <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
+          </svg>
+        </div>
+        <h1 class="header-title">운동 기록장</h1>
+      </div>
+    </header>
+
+    <main class="scroll-body">
+      <!-- 1. Calendar View -->
+      <section class="card" id="calendarSection">
+        <div class="cal-head">
+          <div class="cal-month-nav">
+            <button class="cal-nav-btn" id="prevMonthBtn" type="button" aria-label="이전 달">‹</button>
+            <span class="cal-month-title" id="calMonthTitle">2026.12</span>
+            <button class="cal-nav-btn" id="nextMonthBtn" type="button" aria-label="다음 달">›</button>
+          </div>
+          <button class="cal-today-btn" id="todayBtn" type="button">오늘</button>
+        </div>
+
+        <div class="cal-weekdays">
+          <span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>
+        </div>
+        <div class="cal-grid" id="calGrid"></div>
+
+        <div class="cal-legend">
+          <div class="legend-items">
+            <span class="legend-item"><span class="cal-dot" style="--dot-color:var(--accent);"></span> 완료</span>
+            <span class="legend-item"><span class="cal-dot plan" style="--dot-color:var(--accent);"></span> 예정 일정</span>
+          </div>
+          <span>날짜를 눌러 확인</span>
+        </div>
+
+        <div class="day-agenda" id="dayAgenda">
+          <div class="day-agenda-head">
+            <span class="day-agenda-title" id="dayAgendaTitle">오늘 일정 · 기록</span>
+            <button class="day-add-btn" id="dayAddBtn" type="button">＋ 이 날 추가</button>
+          </div>
+          <div class="day-items" id="dayItems"></div>
+        </div>
+      </section>
+
+      <!-- 2. Sport Summary -->
+      <section class="card" id="summarySection">
+        <div class="sec-head">
+          <h2 class="sec-title">종목별 종합</h2>
+          <div class="period-pills" role="tablist" aria-label="기간 선택">
+            <button class="period-pill active" data-period="month" type="button">이번 달</button>
+            <button class="period-pill" data-period="30d" type="button">30일</button>
+            <button class="period-pill" data-period="all" type="button">전체</button>
+          </div>
+        </div>
+
+        <div class="hero-stats">
+          <div class="stat-box">
+            <div class="stat-label">총 횟수</div>
+            <div class="stat-value"><span id="totalSessions">0</span><span class="stat-unit">회</span></div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">총 시간</div>
+            <div class="stat-value"><span id="totalTime">0</span><span class="stat-unit" id="totalTimeUnit">분</span></div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">러닝 거리</div>
+            <div class="stat-value"><span id="totalDist">0</span><span class="stat-unit">km</span></div>
+          </div>
+        </div>
+
+        <div class="dist-bar" id="distBar" aria-label="종목 비율"></div>
+        <div class="sport-grid" id="sportGrid"></div>
+      </section>
+
+      <!-- 3. History & Search -->
+      <section id="historySection" style="display:flex;flex-direction:column;gap:10px;min-width:0;">
+        <div class="sec-head" style="margin-bottom:0;padding:0 2px;">
+          <h2 class="sec-title">전체 일정 · 기록</h2>
+        </div>
+        <div class="filter-strip" id="filterStrip" role="tablist" aria-label="종목 필터"></div>
+        <input class="search-input" id="searchInput" type="search" placeholder="메모, 장소, 스코어로 검색..." />
+        <div class="log-list" id="logList"></div>
+      </section>
+
+      <section class="card data-card" id="dataCard">
+        <div class="sec-head" style="margin-bottom:0;">
+          <span class="data-title">🗂 백업 · 복원</span>
+          <span class="sec-sub" id="dataCount">0건 저장됨</span>
+        </div>
+        <p class="data-desc">기록은 이 브라우저에만 저장됩니다. 기기를 바꾸거나 브라우저 데이터를 지우기 전에 JSON 파일로 백업해 두세요.</p>
+        <div class="data-actions">
+          <button class="data-btn primary" id="exportBtn" type="button">⬇ JSON 내보내기</button>
+          <button class="data-btn" id="importBtn" type="button">⬆ JSON 불러오기</button>
+        </div>
+        <input type="file" id="importFile" accept="application/json,.json" hidden />
+      </section>
+    </main>
+
+    <nav class="bottom-bar" aria-label="하단 메뉴">
+      <button class="nav-btn" id="jumpCalBtn" type="button">
+        <span class="ico">📅</span>
+        <span>달력</span>
+      </button>
+      <button class="add-cta" id="openAddBtn" type="button">＋ 기록 · 일정 추가</button>
+      <button class="nav-btn" id="jumpSummaryBtn" type="button">
+        <span class="ico">📊</span>
+        <span>종합</span>
+      </button>
+    </nav>
+  </div>
+
+  <div class="sheet-backdrop" id="sheetBackdrop" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h3 class="sheet-title" id="sheetTitle">운동 등록</h3>
+        <button class="close-btn" id="closeSheetBtn" type="button" aria-label="닫기">✕</button>
+      </div>
+
+      <form id="workoutForm">
+        <input type="hidden" id="editId" value="" />
+
+        <div class="mode-switch" role="tablist" aria-label="등록 유형">
+          <button class="mode-btn active" type="button" data-mode="plan">📅 예정 일정</button>
+          <button class="mode-btn" type="button" data-mode="done">✅ 완료한 운동</button>
+        </div>
+
+        <div class="field">
+          <label>종목</label>
+          <div class="sport-picker" id="sportPicker"></div>
+        </div>
+
+        <div class="field" id="customSportField" style="display:none;">
+          <label for="customSportInput">종목 이름</label>
+          <input class="input" id="customSportInput" type="text" placeholder="예: 수영, 헬스, 클라이밍" maxlength="20" />
+        </div>
+
+        <div class="field">
+          <label for="dateInput">날짜</label>
+          <input class="input" id="dateInput" type="date" required />
+        </div>
+
+        <div class="row-2" id="timeRangeField">
+          <div class="field">
+            <label for="timeFromInput">시작 시각</label>
+            <input class="input" id="timeFromInput" type="time" />
+          </div>
+          <div class="field">
+            <label for="timeToInput">종료 시각</label>
+            <input class="input" id="timeToInput" type="time" />
+          </div>
+        </div>
+
+        <div class="field" id="durationField">
+          <label for="durationInput">운동 시간 (분)</label>
+          <input class="input" id="durationInput" type="number" min="1" max="600" placeholder="60" />
+        </div>
+
+        <div class="quick-mins" id="quickMinsRow" style="margin-top:-6px;margin-bottom:12px;">
+          <button class="mini-chip" type="button" data-min="30">30분</button>
+          <button class="mini-chip" type="button" data-min="60">60분</button>
+          <button class="mini-chip" type="button" data-min="90">90분</button>
+          <button class="mini-chip" type="button" data-min="120">120분</button>
+        </div>
+
+        <div class="field">
+          <label for="memoInput">메모</label>
+          <textarea class="textarea" id="memoInput" placeholder="일정 준비물, 같이 치는 사람, 오늘 잘된 점, 교정할 점 등 자유롭게 적어 보세요"></textarea>
+        </div>
+
+        <div class="row-2" id="runningRow" style="display:none;">
+          <div class="field">
+            <label for="distanceInput">거리 (km)</label>
+            <input class="input" id="distanceInput" type="number" step="0.01" min="0" max="200" placeholder="5.0" />
+          </div>
+          <div class="field">
+            <label for="paceInput">페이스 (분'초"/km)</label>
+            <input class="input" id="paceInput" type="text" placeholder="예: 5'30&quot;" maxlength="16" />
+            <div class="pace-hint" id="paceHint"></div>
+          </div>
+        </div>
+
+        <div class="field" id="matchResultField">
+          <label>경기 결과 (우리팀 · 점수 : 점수 · 상대팀)</label>
+          <div class="matches-list" id="matchesList"></div>
+          <button class="add-match-btn" id="addMatchBtn" type="button">＋ 경기 추가</button>
+        </div>
+
+        <div class="field" id="placeField">
+          <label for="placeInput">장소 / 코트</label>
+          <div class="place-suggest-wrap">
+            <input class="input" id="placeInput" type="text" placeholder="예: ○○테니스장, 공원, 헬스장" maxlength="40" autocomplete="off" />
+            <div class="place-ac-list" id="placeAcList"></div>
+            <div class="place-chips" id="placeRecentChips"></div>
+          </div>
+        </div>
+
+        <div class="field" id="intensityField">
+          <label>강도 / 컨디션</label>
+          <div class="intensity-row" id="intensityRow">
+            <button class="intensity-opt" type="button" data-val="가볍게">가볍게</button>
+            <button class="intensity-opt active" type="button" data-val="적당히">적당히</button>
+            <button class="intensity-opt" type="button" data-val="빡세게">빡세게</button>
+          </div>
+        </div>
+
+        <button class="save-btn" id="saveBtn" type="submit">저장하기</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      const KEY_PREFIX = "workout:";
+
+      const SPORTS = [
+        { id: "tennis", name: "테니스", emoji: "🎾", color: "var(--tennis)", soft: "var(--tennis-soft)" },
+        { id: "badminton", name: "배드민턴", emoji: "🏸", color: "var(--badminton)", soft: "var(--badminton-soft)" },
+        { id: "running", name: "러닝", emoji: "🏃", color: "var(--running)", soft: "var(--running-soft)" },
+        { id: "soccer", name: "축구", emoji: "⚽", color: "var(--soccer)", soft: "var(--soccer-soft)" },
+        { id: "other", name: "기타", emoji: "💪", color: "var(--other)", soft: "var(--other-soft)" }
+      ];
+
+      const sportMap = Object.fromEntries(SPORTS.map((s) => [s.id, s]));
+
+      function todayStr() {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      }
+
+      const now = new Date();
+      let state = {
+        calYear: now.getFullYear(),
+        calMonth: now.getMonth(), // 0-indexed
+        selectedDate: todayStr(),
+        period: "month",
+        filterSport: "all",
+        search: "",
+        formMode: "plan",
+        formSport: "tennis",
+        formIntensity: "적당히",
+        formMatches: [],
+        manualModePicked: false,
+        confirmDeleteId: null,
+        items: [],
+        loaded: false,
+        syncError: ""
+      };
+
+      function fmtDateStr(y, m, d) {
+        return `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      }
+
+      function loadAllItems() {
+        return Array.isArray(state.items) ? state.items : [];
+      }
+
+      /* ---------------------------------------------------------------
+       * 저장소: 이 브라우저의 localStorage 한 곳에만 저장한다.
+       * 처음 열면 빈 기록장으로 시작하고, JSON 파일로 백업/복원한다.
+       * ------------------------------------------------------------- */
+      const STORAGE_KEY = "sportsLog.workouts.v1";
+      let storageOk = true;
+      let toastTimer = null;
+
+      function showToast(msg) {
+        const el = document.getElementById("toast");
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.add("show");
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+      }
+
+      function checkStorage() {
+        try {
+          const probe = STORAGE_KEY + ".probe";
+          localStorage.setItem(probe, "1");
+          localStorage.removeItem(probe);
+          storageOk = true;
+        } catch (err) {
+          storageOk = false;
+        }
+        if (storageOk) return;
+        const banner = document.createElement("div");
+        banner.className = "card";
+        banner.style.borderColor = "var(--danger)";
+        banner.style.color = "var(--danger)";
+        banner.style.fontSize = "12.5px";
+        banner.style.fontWeight = "700";
+        banner.style.lineHeight = "1.5";
+        banner.textContent =
+          "이 브라우저에서는 저장 공간을 쓸 수 없어요. 시크릿 모드를 끄거나 다른 브라우저로 열어 주세요. 지금 넣은 기록은 창을 닫으면 사라집니다.";
+        const body = document.querySelector(".scroll-body");
+        if (body) body.insertBefore(banner, body.firstChild);
+      }
+
+      // 어떤 형태의 기록이든 화면이 기대하는 필드로 맞춘다. (구버전·백업 파일 호환)
+      function normalizeItem(raw) {
+        if (!raw || typeof raw !== "object") return null;
+        const id = String(raw.id || "").trim();
+        if (!id) return null;
+        const sport = SPORTS.some((s) => s.id === raw.sport) ? raw.sport : "other";
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(String(raw.date || "")) ? String(raw.date) : "";
+        const legacyTime = String(raw.time || "");
+        const timeFrom = String(raw.timeFrom || legacyTime.split("~")[0] || "");
+        const timeTo = String(raw.timeTo || legacyTime.split("~")[1] || "");
+        const matches = Array.isArray(raw.matches)
+          ? raw.matches
+              .filter((m) => m && typeof m === "object")
+              .map((m) => ({
+                myTeam: String(m.myTeam || ""),
+                myScore: String(m.myScore ?? ""),
+                oppScore: String(m.oppScore ?? ""),
+                opponent: String(m.opponent || ""),
+                result: String(m.result || ""),
+                score: String(m.score || "")
+              }))
+          : [];
+        const item = {
+          id,
+          status: raw.status === "plan" ? "plan" : "done",
+          sport,
+          customSport: String(raw.customSport || "").trim(),
+          date,
+          timeFrom,
+          timeTo,
+          time: timeTo ? `${timeFrom}~${timeTo}` : timeFrom,
+          duration: Number(raw.duration) || 0,
+          distance: Number(raw.distance) || 0,
+          pace: String(raw.pace || ""),
+          matches,
+          place: String(raw.place || ""),
+          intensity: String(raw.intensity || ""),
+          memo: String(raw.memo || ""),
+          createdAt: Number(raw.createdAt) || 0
+        };
+        // 아주 옛 기록은 matches 대신 result/score 한 쌍만 갖고 있다. 그대로 살려 둔다.
+        if (raw.result) item.result = String(raw.result);
+        if (raw.score) item.score = String(raw.score);
+        return item;
+      }
+
+      function readStore() {
+        let raw = null;
+        try {
+          raw = localStorage.getItem(STORAGE_KEY);
+        } catch (err) {
+          return [];
+        }
+        if (!raw) return [];
+        let parsed = null;
+        try {
+          parsed = JSON.parse(raw);
+        } catch (err) {
+          return [];
+        }
+        const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.items) ? parsed.items : []);
+        return list.map(normalizeItem).filter(Boolean);
+      }
+
+      function writeStore(items) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+        } catch (err) {
+          showToast("브라우저 저장에 실패했어요. 시크릿 모드인지 확인해 주세요.");
+          throw err;
+        }
+      }
+
+      function loadWorkouts() {
+        state.items = readStore();
+        state.loaded = true;
+      }
+
+      function saveWorkoutItem(item) {
+        const items = loadAllItems().slice();
+        const idx = items.findIndex((x) => x.id === item.id);
+        if (idx >= 0) items[idx] = item;
+        else items.push(item);
+        writeStore(items);
+        state.items = items;
+        return item;
+      }
+
+      function deleteWorkoutItem(id) {
+        const items = loadAllItems().filter((x) => x.id !== id);
+        writeStore(items);
+        state.items = items;
+      }
+
+      function exportBackup() {
+        const items = loadAllItems();
+        const payload = {
+          app: "sports-log",
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          count: items.length,
+          items
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `sports-log-backup-${todayStr()}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(items.length > 0 ? `${items.length}건을 백업 파일로 내보냈어요` : "빈 기록장을 백업 파일로 내보냈어요");
+      }
+
+      function importBackupFile(file) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          let cleaned = [];
+          try {
+            const data = JSON.parse(String(reader.result || ""));
+            const list = Array.isArray(data) ? data : (data && Array.isArray(data.items) ? data.items : null);
+            if (!list) throw new Error("invalid_backup");
+            cleaned = list.map(normalizeItem).filter(Boolean);
+          } catch (err) {
+            alert("백업 파일을 읽지 못했어요.\n이 기록장에서 내보낸 JSON 파일인지 확인해 주세요.");
+            return;
+          }
+          if (cleaned.length === 0) {
+            alert("백업 파일에서 운동 기록을 찾지 못했어요.");
+            return;
+          }
+          const current = loadAllItems();
+          const ok = window.confirm(
+            `백업 파일의 ${cleaned.length}건을 불러옵니다.\n` +
+            `지금 있는 ${current.length}건에 합쳐지고, 같은 기록(id)은 백업 파일 내용으로 바뀝니다.\n\n계속할까요?`
+          );
+          if (!ok) return;
+          const map = new Map(current.map((x) => [x.id, x]));
+          cleaned.forEach((x) => map.set(x.id, x));
+          const merged = Array.from(map.values());
+          try {
+            writeStore(merged);
+          } catch (err) {
+            return;
+          }
+          state.items = merged;
+          const dates = merged.map((x) => x.date).filter(Boolean).sort();
+          if (dates.length > 0) {
+            const last = dates[dates.length - 1];
+            const [ny, nm] = last.split("-").map(Number);
+            state.calYear = ny;
+            state.calMonth = nm - 1;
+            state.selectedDate = last;
+          }
+          render();
+          showToast(`${cleaned.length}건을 불러왔어요 (총 ${merged.length}건)`);
+        };
+        reader.onerror = () => alert("백업 파일을 읽지 못했어요.");
+        reader.readAsText(file);
+      }
+
+      function filterByPeriod(items) {
+        if (state.period === "all") return items;
+        const n = new Date();
+        if (state.period === "month") {
+          const ym = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}`;
+          return items.filter((w) => (w.date || "").startsWith(ym));
+        }
+        const cutoff = new Date(n.getTime() - 30 * 24 * 60 * 60 * 1000);
+        const cutoffStr = cutoff.toISOString().slice(0, 10);
+        return items.filter((w) => (w.date || "") >= cutoffStr);
+      }
+
+      function formatDuration(mins) {
+        if (!mins) return "0분";
+        const h = Math.floor(mins / 60);
+        const m = mins % 60;
+        if (h === 0) return `${m}분`;
+        if (m === 0) return `${h}시간`;
+        return `${h}시간 ${m}분`;
+      }
+
+      function formatPace(mins, km) {
+        if (!mins || !km || km <= 0) return "";
+        return formatSecondsPerKm((mins * 60) / km);
+      }
+
+      function formatSecondsPerKm(secPerKm) {
+        if (!secPerKm || secPerKm <= 0) return "";
+        const rounded = Math.round(secPerKm);
+        const pMin = Math.floor(rounded / 60);
+        const pSec = rounded % 60;
+        return `${pMin}'${String(pSec).padStart(2, "0")}"/km`;
+      }
+
+      function parsePaceSeconds(paceStr) {
+        const s = String(paceStr || "").trim().replace(/\/km$/i, "");
+        if (!s) return 0;
+        const m = s.match(/^(\d+)\s*[':분]\s*(\d{1,2})/);
+        if (m) return Number(m[1]) * 60 + Number(m[2]);
+        const minOnly = s.match(/^(\d+(?:\.\d+)?)$/);
+        if (minOnly) return Math.round(Number(minOnly[1]) * 60);
+        return 0;
+      }
+
+      function normalizePaceDisplay(paceStr, mins, km) {
+        const p = String(paceStr || "").trim();
+        if (p) {
+          return p.includes("/km") ? p : `${p}/km`;
+        }
+        return formatPace(mins, km);
+      }
+
+      function resultBadgeHtml(res) {
+        if (res === "win") return `<span class="result-badge win">🏆 승</span>`;
+        if (res === "loss") return `<span class="result-badge loss">💦 패</span>`;
+        if (res === "draw") return `<span class="result-badge draw">🤝 무</span>`;
+        return "";
+      }
+
+      function getItemMatches(w) {
+        if (Array.isArray(w.matches) && w.matches.length > 0) return w.matches;
+        if (w.result || w.score) return [{ opponent: "", result: w.result || "", score: w.score || "" }];
+        return [];
+      }
+
+      function formatTimeRange(w) {
+        if (w.timeFrom && w.timeTo) return `${w.timeFrom}~${w.timeTo}`;
+        if (w.timeFrom) return w.timeFrom;
+        return w.time || "";
+      }
+
+      function getMatchResult(m) {
+        const ms = String(m.myScore ?? "").trim();
+        const os = String(m.oppScore ?? "").trim();
+        if (ms !== "" && os !== "" && !Number.isNaN(Number(ms)) && !Number.isNaN(Number(os))) {
+          const mn = Number(ms);
+          const on = Number(os);
+          return mn > on ? "win" : (mn < on ? "loss" : "draw");
+        }
+        return m.result || "";
+      }
+
+      function matchSummaryBadgeHtml(w) {
+        const ms = getItemMatches(w).map((m) => ({ ...m, result: getMatchResult(m) })).filter((m) => m.result);
+        if (ms.length === 0) return "";
+        if (ms.length === 1) return resultBadgeHtml(ms[0].result);
+        const wins = ms.filter((m) => m.result === "win").length;
+        const draws = ms.filter((m) => m.result === "draw").length;
+        const losses = ms.filter((m) => m.result === "loss").length;
+        const text = [`${wins}승`, draws ? `${draws}무` : "", `${losses}패`].filter(Boolean).join(" ");
+        const cls = wins > losses ? "win" : (losses > wins ? "loss" : "draw");
+        return `<span class="result-badge ${cls}">${text}</span>`;
+      }
+
+      function matchChipsHtml(w) {
+        const ms = getItemMatches(w).filter((m) => m.result || m.opponent || m.myTeam || m.myScore !== "" || m.oppScore !== "" || m.score);
+        if (ms.length === 0) return "";
+        const rows = ms.map((m) => {
+          const myName = escapeHtml(m.myTeam || "우리팀");
+          const oppName = escapeHtml(m.opponent || "상대팀");
+          const hasNumScore = (m.myScore !== undefined && m.myScore !== "") || (m.oppScore !== undefined && m.oppScore !== "");
+          const scoreTxt = hasNumScore
+            ? `${escapeHtml(m.myScore ?? "-")} : ${escapeHtml(m.oppScore ?? "-")}`
+            : (m.score ? escapeHtml(m.score) : "vs");
+          return `
+            <div class="scoreboard-item">
+              <div class="scoreboard-main">
+                <span class="sb-team">${myName}</span>
+                <span class="sb-score">${scoreTxt}</span>
+                <span class="sb-team">${oppName}</span>
+              </div>
+              ${resultBadgeHtml(getMatchResult(m))}
+            </div>
+          `;
+        }).join("");
+        return `<div class="scoreboard-list">${rows}</div>`;
+      }
+
+      function escapeHtml(str) {
+        return String(str || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function renderCalendar(all) {
+        const y = state.calYear;
+        const m = state.calMonth;
+        document.getElementById("calMonthTitle").textContent = `${y}.${String(m + 1).padStart(2, "0")}`;
+
+        const byDate = {};
+        all.forEach((w) => {
+          if (!w.date) return;
+          if (!byDate[w.date]) byDate[w.date] = [];
+          byDate[w.date].push(w);
+        });
+
+        const firstDay = new Date(y, m, 1).getDay();
+        const daysInMonth = new Date(y, m + 1, 0).getDate();
+        const prevMonthDays = new Date(y, m, 0).getDate();
+        const today = todayStr();
+
+        const cells = [];
+        for (let i = firstDay - 1; i >= 0; i--) {
+          const day = prevMonthDays - i;
+          const pm = m === 0 ? 11 : m - 1;
+          const py = m === 0 ? y - 1 : y;
+          cells.push({ date: fmtDateStr(py, pm, day), day, outside: true });
+        }
+        for (let d = 1; d <= daysInMonth; d++) {
+          cells.push({ date: fmtDateStr(y, m, d), day: d, outside: false });
+        }
+        const rem = (7 - (cells.length % 7)) % 7;
+        for (let d = 1; d <= rem; d++) {
+          const nm = m === 11 ? 0 : m + 1;
+          const ny = m === 11 ? y + 1 : y;
+          cells.push({ date: fmtDateStr(ny, nm, d), day: d, outside: true });
+        }
+
+        const calGrid = document.getElementById("calGrid");
+        calGrid.innerHTML = cells.map((c) => {
+          const items = byDate[c.date] || [];
+          const dotsHtml = items.slice(0, 4).map((w) => {
+            const sp = sportMap[w.sport] || sportMap.other;
+            const cls = w.status === "plan" ? "cal-dot plan" : "cal-dot";
+            return `<span class="${cls}" style="--dot-color:${sp.color};"></span>`;
+          }).join("");
+
+          const cls = [
+            "cal-cell",
+            c.outside ? "outside" : "",
+            c.date === today ? "today" : "",
+            c.date === state.selectedDate ? "selected" : ""
+          ].filter(Boolean).join(" ");
+
+          return `
+            <button class="${cls}" type="button" data-cal-date="${c.date}">
+              <span class="cal-day-num">${c.day}</span>
+              <span class="cal-dots">${dotsHtml}</span>
+            </button>
+          `;
+        }).join("");
+
+        calGrid.querySelectorAll("[data-cal-date]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.selectedDate = btn.dataset.calDate;
+            const [ny, nm] = state.selectedDate.split("-").map(Number);
+            state.calYear = ny;
+            state.calMonth = nm - 1;
+            render();
+          });
+        });
+
+        // Day agenda
+        const selItems = byDate[state.selectedDate] || [];
+        const dParts = state.selectedDate.split("-");
+        const isToday = state.selectedDate === today;
+        document.getElementById("dayAgendaTitle").textContent =
+          `${Number(dParts[1])}월 ${Number(dParts[2])}일${isToday ? " (오늘)" : ""} · ${selItems.length}건`;
+
+        const dayItemsEl = document.getElementById("dayItems");
+        if (selItems.length === 0) {
+          dayItemsEl.innerHTML = `<div class="day-empty">이 날 등록된 운동 일정이나 기록이 없어요.</div>`;
+        } else {
+          dayItemsEl.innerHTML = selItems.map((w) => {
+            const sp = sportMap[w.sport] || sportMap.other;
+            const label = w.sport === "other" && w.customSport ? w.customSport : sp.name;
+            const isPlan = w.status === "plan";
+            const tRange = formatTimeRange(w);
+            let info = isPlan
+              ? `${tRange ? tRange + " · " : ""}예정${w.place ? " · " + escapeHtml(w.place) : ""}`
+              : `${tRange ? tRange + " · " : ""}${formatDuration(Number(w.duration) || 0)}`;
+            if (!isPlan && w.sport === "running") {
+              const distPart = Number(w.distance) > 0 ? `${Number(w.distance)}km` : "";
+              const pacePart = normalizePaceDisplay(w.pace, Number(w.duration), Number(w.distance));
+              const runMeta = [distPart, pacePart].filter(Boolean).join(" · ");
+              if (runMeta) info += ` · ${escapeHtml(runMeta)}`;
+            }
+            if (!isPlan && w.place) info += ` · ${escapeHtml(w.place)}`;
+            const memoHtml = w.memo ? `<p class="day-item-memo">${escapeHtml(w.memo)}</p>` : "";
+            return `
+              <div class="day-item" style="--sport-color:${sp.color};--sport-soft:${sp.soft};">
+                <div class="day-item-top">
+                  <div class="log-badges">
+                    <span class="sport-badge">${sp.emoji} ${escapeHtml(label)}</span>
+                    ${!isPlan ? matchSummaryBadgeHtml(w) : ""}
+                  </div>
+                  ${isPlan ? `<button class="done-btn" type="button" data-complete="${escapeHtml(w.id)}">운동 완료</button>` : `<button class="text-btn" type="button" data-edit="${escapeHtml(w.id)}">수정</button>`}
+                </div>
+                <div><strong>${info}</strong></div>
+                ${!isPlan ? matchChipsHtml(w) : ""}
+                ${memoHtml}
+              </div>
+            `;
+          }).join("");
+        }
+      }
+
+      function render() {
+        const all = loadAllItems();
+        const dataCountEl = document.getElementById("dataCount");
+        if (dataCountEl) dataCountEl.textContent = `${all.length}건 저장됨`;
+        renderCalendar(all);
+
+        const logs = all
+          .filter((w) => w.status !== "plan")
+          .sort((a, b) => {
+            if (a.date !== b.date) return b.date.localeCompare(a.date);
+            return (b.createdAt || 0) - (a.createdAt || 0);
+          });
+
+        const periodLogs = filterByPeriod(logs);
+
+        // Hero stats (completed logs only)
+        const totalSessions = periodLogs.length;
+        const totalMins = periodLogs.reduce((acc, w) => acc + (Number(w.duration) || 0), 0);
+        const totalKm = periodLogs
+          .filter((w) => w.sport === "running")
+          .reduce((acc, w) => acc + (Number(w.distance) || 0), 0);
+
+        document.getElementById("totalSessions").textContent = totalSessions;
+        if (totalMins >= 60) {
+          document.getElementById("totalTime").textContent = (totalMins / 60).toFixed(1).replace(/\.0$/, "");
+          document.getElementById("totalTimeUnit").textContent = "시간";
+        } else {
+          document.getElementById("totalTime").textContent = totalMins;
+          document.getElementById("totalTimeUnit").textContent = "분";
+        }
+        document.getElementById("totalDist").textContent = Number(totalKm.toFixed(2));
+
+        // Distribution bar
+        const distBar = document.getElementById("distBar");
+        if (totalSessions === 0) {
+          distBar.innerHTML = "";
+        } else {
+          distBar.innerHTML = SPORTS.map((sp) => {
+            const cnt = periodLogs.filter((w) => w.sport === sp.id).length;
+            if (!cnt) return "";
+            const pct = ((cnt / totalSessions) * 100).toFixed(1);
+            return `<div class="dist-seg" style="width:${pct}%;background:${sp.color};"></div>`;
+          }).join("");
+        }
+
+        // Sport summary grid
+        const sportGrid = document.getElementById("sportGrid");
+        sportGrid.innerHTML = SPORTS.map((sp) => {
+          const items = periodLogs.filter((w) => w.sport === sp.id);
+          const cnt = items.length;
+          const mins = items.reduce((a, w) => a + (Number(w.duration) || 0), 0);
+          const km = items.reduce((a, w) => a + (Number(w.distance) || 0), 0);
+          const lastDate = items.length ? items[0].date.slice(5).replace("-", "/") : "-";
+          const isSelected = state.filterSport === sp.id;
+          let detail = cnt ? `<strong>${formatDuration(mins)}</strong> · 최근 ${lastDate}` : "아직 기록 없음";
+          if (sp.id === "running" && km > 0) {
+            let runSecSum = 0;
+            let runKmSum = 0;
+            items.forEach((w) => {
+              const d = Number(w.distance) || 0;
+              if (d <= 0) return;
+              const pSec = parsePaceSeconds(w.pace);
+              if (pSec > 0) {
+                runSecSum += pSec * d;
+                runKmSum += d;
+              } else if (Number(w.duration) > 0) {
+                runSecSum += Number(w.duration) * 60;
+                runKmSum += d;
+              }
+            });
+            const avgPace = runKmSum > 0 ? formatSecondsPerKm(runSecSum / runKmSum) : "";
+            detail = `<strong>${Number(km.toFixed(2))}km</strong>${avgPace ? ` · ${avgPace}` : ` · ${formatDuration(mins)}`}`;
+          } else if ((sp.id === "tennis" || sp.id === "badminton" || sp.id === "soccer") && cnt > 0) {
+            let wins = 0, losses = 0, draws = 0;
+            items.forEach((w) => {
+              getItemMatches(w).forEach((m) => {
+                const res = getMatchResult(m);
+                if (res === "win") wins++;
+                else if (res === "loss") losses++;
+                else if (res === "draw") draws++;
+              });
+            });
+            const totalMatches = wins + losses + draws;
+            if (totalMatches > 0) {
+              const rec = [`${wins}승`, draws ? `${draws}무` : "", `${losses}패`].filter(Boolean).join(" ");
+              const winRate = Math.round((wins / totalMatches) * 100);
+              detail = `<strong>${rec}</strong> (${winRate}%) · ${formatDuration(mins)}`;
+            }
+          }
+          return `
+            <button class="sport-card ${isSelected ? "selected" : ""}" type="button" data-sport="${sp.id}" style="--sport-color:${sp.color};--sport-soft:${sp.soft};">
+              <div class="sport-card-top">
+                <span class="sport-card-name">${sp.emoji} ${sp.name}</span>
+                <span class="sport-card-cnt">${cnt}회</span>
+              </div>
+              <div class="sport-card-meta">${detail}</div>
+            </button>
+          `;
+        }).join("");
+
+        sportGrid.querySelectorAll(".sport-card").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const sp = btn.dataset.sport;
+            state.filterSport = state.filterSport === sp ? "all" : sp;
+            render();
+            document.getElementById("historySection").scrollIntoView({ behavior: "smooth", block: "start" });
+          });
+        });
+
+        // Filter strip
+        const allSorted = [...all].sort((a, b) => {
+          if (a.date !== b.date) return b.date.localeCompare(a.date);
+          return (b.createdAt || 0) - (a.createdAt || 0);
+        });
+        const periodAll = filterByPeriod(allSorted);
+
+        const filterStrip = document.getElementById("filterStrip");
+        const chips = [{ id: "all", name: "전체", emoji: "📋" }, ...SPORTS];
+        filterStrip.innerHTML = chips.map((c) => {
+          const cnt = c.id === "all" ? periodAll.length : periodAll.filter((w) => w.sport === c.id).length;
+          return `<button class="filter-chip ${state.filterSport === c.id ? "active" : ""}" type="button" data-filter="${c.id}">${c.emoji} ${c.name} (${cnt})</button>`;
+        }).join("");
+
+        filterStrip.querySelectorAll(".filter-chip").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.filterSport = btn.dataset.filter;
+            render();
+          });
+        });
+
+        // Filtered log & plan list
+        let filtered = periodAll;
+        if (state.filterSport !== "all") {
+          filtered = filtered.filter((w) => w.sport === state.filterSport);
+        }
+        if (state.search.trim()) {
+          const q = state.search.trim().toLowerCase();
+          filtered = filtered.filter((w) => {
+            const matchFields = getItemMatches(w).flatMap((m) => [m.myTeam, m.opponent, m.score]);
+            return [w.memo, w.place, w.score, w.customSport, sportMap[w.sport]?.name, ...matchFields]
+              .filter(Boolean)
+              .some((v) => String(v).toLowerCase().includes(q));
+          });
+        }
+
+        const logList = document.getElementById("logList");
+        if (filtered.length === 0) {
+          logList.innerHTML = `
+            <div class="empty-state">
+              <strong>${all.length === 0 ? "빈 기록장으로 시작합니다" : "아직 표시할 운동 기록이 없어요"}</strong>
+              ${all.length === 0
+                ? "아래 ‘＋ 기록 · 일정 추가’ 버튼으로 첫 운동을 남겨 보세요. 기록은 이 브라우저에 저장됩니다."
+                : "다른 종목을 고르거나 검색어를 지워 보세요."}
+            </div>
+          `;
+        } else {
+          logList.innerHTML = filtered.map((w) => {
+            const sp = sportMap[w.sport] || sportMap.other;
+            const label = w.sport === "other" && w.customSport ? w.customSport : sp.name;
+            const isPlan = w.status === "plan";
+            const tRange = formatTimeRange(w);
+            const parts = isPlan
+              ? [`예정 일정${tRange ? ` (${tRange})` : ""}`]
+              : [`${tRange ? tRange + " · " : ""}${formatDuration(Number(w.duration) || 0)}`];
+            if (!isPlan && w.sport === "running") {
+              const distVal = Number(w.distance) > 0 ? `${Number(w.distance)}km` : "";
+              const paceVal = normalizePaceDisplay(w.pace, Number(w.duration), Number(w.distance));
+              if (distVal && paceVal) parts.push(`${distVal} (${paceVal})`);
+              else if (distVal) parts.push(distVal);
+              else if (paceVal) parts.push(paceVal);
+            }
+            const placeHtml = w.place ? `<span class="log-place">· ${escapeHtml(w.place)}</span>` : "";
+            const memoHtml = w.memo ? `<p class="log-memo">${escapeHtml(w.memo)}</p>` : "";
+            const isConfirming = state.confirmDeleteId === w.id;
+
+            return `
+              <article class="log-card" style="--sport-color:${sp.color};--sport-soft:${sp.soft};">
+                <div class="log-top">
+                  <div class="log-badges">
+                    <span class="sport-badge">${sp.emoji} ${escapeHtml(label)}</span>
+                    ${!isPlan ? matchSummaryBadgeHtml(w) : ""}
+                    ${isPlan ? `<span class="plan-badge">예정</span>` : (w.intensity ? `<span class="intensity-badge">${escapeHtml(w.intensity)}</span>` : "")}
+                  </div>
+                  <span class="log-date">${escapeHtml(w.date)}</span>
+                </div>
+                <div class="log-metrics">
+                  <span>${parts.join(" · ")}</span>
+                  ${placeHtml}
+                </div>
+                ${!isPlan ? matchChipsHtml(w) : ""}
+                ${memoHtml}
+                <div class="log-actions">
+                  ${isPlan ? `<button class="done-btn" type="button" data-complete="${escapeHtml(w.id)}">운동 완료</button>` : ""}
+                  <button class="text-btn" type="button" data-edit="${escapeHtml(w.id)}">수정</button>
+                  ${
+                    isConfirming
+                      ? `<button class="text-btn danger" type="button" data-confirm-del="${escapeHtml(w.id)}">정말 삭제</button>
+                         <button class="text-btn" type="button" data-cancel-del="1">취소</button>`
+                      : `<button class="text-btn" type="button" data-del="${escapeHtml(w.id)}">삭제</button>`
+                  }
+                </div>
+              </article>
+            `;
+          }).join("");
+        }
+
+        // Bind actions
+        document.querySelectorAll("[data-edit]").forEach((btn) => {
+          btn.addEventListener("click", () => openEditSheet(btn.dataset.edit));
+        });
+        document.querySelectorAll("[data-del]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.confirmDeleteId = btn.dataset.del;
+            render();
+          });
+        });
+        document.querySelectorAll("[data-cancel-del]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.confirmDeleteId = null;
+            render();
+          });
+        });
+        document.querySelectorAll("[data-confirm-del]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const delId = btn.dataset.confirmDel;
+            try {
+              await deleteWorkoutItem(delId);
+              state.confirmDeleteId = null;
+              render();
+            } catch (err) {
+              state.syncError = "삭제에 실패했어요. 다시 시도해 주세요.";
+              state.confirmDeleteId = null;
+              render();
+            }
+          });
+        });
+        document.querySelectorAll("[data-complete]").forEach((btn) => {
+          btn.addEventListener("click", () => openEditSheet(btn.dataset.complete, true));
+        });
+      }
+
+      // Calendar nav
+      document.getElementById("prevMonthBtn").addEventListener("click", () => {
+        if (state.calMonth === 0) {
+          state.calYear--;
+          state.calMonth = 11;
+        } else {
+          state.calMonth--;
+        }
+        render();
+      });
+
+      document.getElementById("nextMonthBtn").addEventListener("click", () => {
+        if (state.calMonth === 11) {
+          state.calYear++;
+          state.calMonth = 0;
+        } else {
+          state.calMonth++;
+        }
+        render();
+      });
+
+      document.getElementById("todayBtn").addEventListener("click", () => {
+        const n = new Date();
+        state.calYear = n.getFullYear();
+        state.calMonth = n.getMonth();
+        state.selectedDate = todayStr();
+        render();
+      });
+
+      document.getElementById("dayAddBtn").addEventListener("click", () => {
+        const defaultMode = state.selectedDate < todayStr() ? "done" : "plan";
+        openAddSheet(state.selectedDate, defaultMode);
+      });
+
+      // Period & search
+      document.querySelectorAll(".period-pill").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".period-pill").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          state.period = btn.dataset.period;
+          render();
+        });
+      });
+
+      document.getElementById("searchInput").addEventListener("input", (e) => {
+        state.search = e.target.value;
+        render();
+      });
+
+      // Bottom nav jump
+      document.getElementById("jumpCalBtn").addEventListener("click", () => {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+      document.getElementById("jumpSummaryBtn").addEventListener("click", () => {
+        document.getElementById("summarySection").scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+
+      // Bottom sheet controls
+      const sheetBackdrop = document.getElementById("sheetBackdrop");
+      const sportPicker = document.getElementById("sportPicker");
+
+      function renderSportPicker() {
+        sportPicker.innerHTML = SPORTS.map((sp) => `
+          <button class="sport-opt ${state.formSport === sp.id ? "active" : ""}" type="button" data-sp="${sp.id}" style="--sport-color:${sp.color};--sport-soft:${sp.soft};">
+            ${sp.emoji} ${sp.name}
+          </button>
+        `).join("");
+
+        sportPicker.querySelectorAll(".sport-opt").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.formSport = btn.dataset.sp;
+            updateFormVisibility();
+            renderSportPicker();
+            renderPlaceSuggestions();
+          });
+        });
+      }
+
+      function setModeUI(mode) {
+        state.formMode = mode;
+        document.querySelectorAll(".mode-btn").forEach((b) => {
+          b.classList.toggle("active", b.dataset.mode === mode);
+        });
+        updateFormVisibility();
+      }
+
+      function updateFormVisibility() {
+        const isPlan = state.formMode === "plan";
+        const isRun = state.formSport === "running";
+        const isMatchSport = state.formSport === "tennis" || state.formSport === "badminton" || state.formSport === "soccer";
+        const isOther = state.formSport === "other";
+
+        document.getElementById("timeRangeField").style.display = "grid";
+        document.getElementById("durationField").style.display = isPlan ? "none" : "block";
+        document.getElementById("quickMinsRow").style.display = isPlan ? "none" : "flex";
+        document.getElementById("intensityField").style.display = isPlan ? "none" : "block";
+        document.getElementById("runningRow").style.display = (!isPlan && isRun) ? "grid" : "none";
+        document.getElementById("matchResultField").style.display = (!isPlan && isMatchSport) ? "block" : "none";
+        document.getElementById("customSportField").style.display = isOther ? "block" : "none";
+        document.getElementById("saveBtn").textContent = isPlan ? "운동 일정 저장하기" : "운동 기록 저장하기";
+        updatePaceHint();
+      }
+
+      function updatePaceHint() {
+        const mins = Number(document.getElementById("durationInput").value);
+        const km = Number(document.getElementById("distanceInput").value);
+        const paceVal = document.getElementById("paceInput").value.trim();
+        const calcPace = formatPace(mins, km);
+        document.getElementById("paceHint").textContent = (!paceVal && calcPace) ? `자동 계산: ${calcPace}` : "";
+      }
+
+      function syncDurationFromTimeRange() {
+        const fromVal = document.getElementById("timeFromInput").value;
+        const toVal = document.getElementById("timeToInput").value;
+        if (!fromVal || !toVal) return;
+        const [fh, fm] = fromVal.split(":").map(Number);
+        const [th, tm] = toVal.split(":").map(Number);
+        if (Number.isNaN(fh) || Number.isNaN(fm) || Number.isNaN(th) || Number.isNaN(tm)) return;
+        let diff = (th * 60 + tm) - (fh * 60 + fm);
+        if (diff < 0) diff += 24 * 60;
+        if (diff > 0 && diff <= 600) {
+          document.getElementById("durationInput").value = String(diff);
+          updatePaceHint();
+        }
+      }
+
+      function setIntensityUI(val) {
+        state.formIntensity = val || "적당히";
+        document.querySelectorAll(".intensity-opt").forEach((b) => {
+          b.classList.toggle("active", b.dataset.val === state.formIntensity);
+        });
+      }
+
+      function renderMatchesUI() {
+        const listEl = document.getElementById("matchesList");
+        if (state.formMatches.length === 0) {
+          state.formMatches.push({ myTeam: "", myScore: "", oppScore: "", opponent: "", result: "" });
+        }
+        listEl.innerHTML = state.formMatches.map((m, idx) => `
+          <div class="match-row" data-idx="${idx}">
+            <div class="match-board-row">
+              <input class="match-team-inp" type="text" placeholder="우리팀명" maxlength="20" value="${escapeHtml(m.myTeam)}" data-myteam-idx="${idx}" />
+              <input class="match-num-inp" type="text" inputmode="numeric" placeholder="0" maxlength="4" value="${escapeHtml(m.myScore)}" data-myscore-idx="${idx}" />
+              <span class="match-colon">:</span>
+              <input class="match-num-inp" type="text" inputmode="numeric" placeholder="0" maxlength="4" value="${escapeHtml(m.oppScore)}" data-oppscore-idx="${idx}" />
+              <input class="match-team-inp" type="text" placeholder="상대팀명" maxlength="20" value="${escapeHtml(m.opponent)}" data-opp-idx="${idx}" />
+            </div>
+            ${state.formMatches.length > 1 ? `
+            <div class="match-row-bottom" style="justify-content:flex-end;">
+              <button class="match-del-btn" type="button" data-mdel="${idx}" aria-label="경기 삭제">✕ 삭제</button>
+            </div>` : ""}
+          </div>
+        `).join("");
+
+        function autoJudgeResult(idx) {
+          const item = state.formMatches[idx];
+          const res = getMatchResult(item);
+          if (res) item.result = res;
+        }
+
+        listEl.querySelectorAll("[data-myteam-idx]").forEach((inp) => {
+          inp.addEventListener("input", () => {
+            state.formMatches[Number(inp.dataset.myteamIdx)].myTeam = inp.value;
+          });
+        });
+
+        listEl.querySelectorAll("[data-myscore-idx]").forEach((inp) => {
+          inp.addEventListener("input", () => {
+            const idx = Number(inp.dataset.myscoreIdx);
+            state.formMatches[idx].myScore = inp.value;
+            autoJudgeResult(idx);
+          });
+        });
+
+        listEl.querySelectorAll("[data-oppscore-idx]").forEach((inp) => {
+          inp.addEventListener("input", () => {
+            const idx = Number(inp.dataset.oppscoreIdx);
+            state.formMatches[idx].oppScore = inp.value;
+            autoJudgeResult(idx);
+          });
+        });
+
+        listEl.querySelectorAll("[data-opp-idx]").forEach((inp) => {
+          inp.addEventListener("input", () => {
+            state.formMatches[Number(inp.dataset.oppIdx)].opponent = inp.value;
+          });
+        });
+
+        listEl.querySelectorAll("[data-mdel]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const idx = Number(btn.dataset.mdel);
+            state.formMatches.splice(idx, 1);
+            renderMatchesUI();
+          });
+        });
+      }
+
+      function getPlacesData(sport) {
+        const all = loadAllItems().sort((a, b) => {
+          if ((a.date || "") !== (b.date || "")) return (b.date || "").localeCompare(a.date || "");
+          return (b.createdAt || 0) - (a.createdAt || 0);
+        });
+        const sportPlaces = [];
+        const seenSport = new Set();
+        const allPlaces = [];
+        const seenAll = new Set();
+
+        all.forEach((w) => {
+          const p = (w.place || "").trim();
+          if (!p) return;
+          if (w.sport === sport && !seenSport.has(p)) {
+            seenSport.add(p);
+            sportPlaces.push(p);
+          }
+          if (!seenAll.has(p)) {
+            seenAll.add(p);
+            allPlaces.push({ place: p, sport: w.sport });
+          }
+        });
+        return { sportPlaces, allPlaces };
+      }
+
+      function renderPlaceSuggestions() {
+        const inp = document.getElementById("placeInput");
+        const chipsEl = document.getElementById("placeRecentChips");
+        const acEl = document.getElementById("placeAcList");
+        const q = inp.value.trim().toLowerCase();
+        const { sportPlaces, allPlaces } = getPlacesData(state.formSport);
+
+        // Recent 3 places for current sport
+        const top3 = sportPlaces.slice(0, 3);
+        if (top3.length > 0) {
+          chipsEl.innerHTML = top3.map((p) =>
+            `<button class="place-chip" type="button" data-pick-place="${escapeHtml(p)}">📍 ${escapeHtml(p)}</button>`
+          ).join("");
+          chipsEl.querySelectorAll("[data-pick-place]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              inp.value = btn.dataset.pickPlace;
+              acEl.classList.remove("open");
+            });
+          });
+        } else {
+          chipsEl.innerHTML = "";
+        }
+
+        // Autocomplete when typing
+        if (q.length > 0) {
+          const prefixMatches = [];
+          const subMatches = [];
+          allPlaces.forEach((entry) => {
+            const low = entry.place.toLowerCase();
+            if (low === q) return;
+            if (low.startsWith(q)) prefixMatches.push(entry);
+            else if (low.includes(q)) subMatches.push(entry);
+          });
+          // Prioritize current sport within each bucket
+          const sortSportFirst = (a, b) => (b.sport === state.formSport ? 1 : 0) - (a.sport === state.formSport ? 1 : 0);
+          prefixMatches.sort(sortSportFirst);
+          subMatches.sort(sortSportFirst);
+          const matches = [...prefixMatches, ...subMatches].slice(0, 5);
+          if (matches.length > 0) {
+            acEl.innerHTML = matches.map((m) => {
+              const sp = sportMap[m.sport] || sportMap.other;
+              return `
+                <button class="place-ac-item" type="button" data-ac-place="${escapeHtml(m.place)}">
+                  <span>${escapeHtml(m.place)}</span>
+                  <span class="place-ac-tag">${sp.emoji} ${sp.name}</span>
+                </button>
+              `;
+            }).join("");
+            acEl.classList.add("open");
+            acEl.querySelectorAll("[data-ac-place]").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                inp.value = btn.dataset.acPlace;
+                acEl.classList.remove("open");
+              });
+            });
+            return;
+          }
+        }
+        acEl.classList.remove("open");
+        acEl.innerHTML = "";
+      }
+
+      function openAddSheet(presetDate, presetMode) {
+        const targetDate = presetDate || state.selectedDate || todayStr();
+        const defaultMode = presetMode || (targetDate < todayStr() ? "done" : "plan");
+        document.getElementById("sheetTitle").textContent = "운동 등록";
+        document.getElementById("editId").value = "";
+        state.manualModePicked = false;
+        state.formSport = state.filterSport !== "all" ? state.filterSport : "tennis";
+        document.getElementById("customSportInput").value = "";
+        document.getElementById("dateInput").value = targetDate;
+        document.getElementById("timeFromInput").value = "19:00";
+        document.getElementById("timeToInput").value = "21:00";
+        document.getElementById("durationInput").value = "120";
+        document.getElementById("distanceInput").value = "";
+        document.getElementById("paceInput").value = "";
+        document.getElementById("placeInput").value = "";
+        document.getElementById("memoInput").value = "";
+        state.formMatches = [{ myTeam: "", myScore: "", oppScore: "", opponent: "", result: "" }];
+        renderMatchesUI();
+        setIntensityUI("적당히");
+        setModeUI(defaultMode);
+        renderSportPicker();
+        renderPlaceSuggestions();
+        sheetBackdrop.classList.add("open");
+      }
+
+      function openEditSheet(id, convertToDone = false) {
+        const w = loadAllItems().find((x) => x.id === id);
+        if (!w) return;
+        document.getElementById("sheetTitle").textContent = convertToDone ? "운동 완료 기록" : "수정하기";
+        document.getElementById("editId").value = w.id;
+        state.manualModePicked = true;
+        state.formSport = w.sport || "tennis";
+        document.getElementById("customSportInput").value = w.customSport || "";
+        document.getElementById("dateInput").value = w.date || todayStr();
+        document.getElementById("timeFromInput").value = w.timeFrom || (w.time && w.time.split("~")[0]) || "19:00";
+        document.getElementById("timeToInput").value = w.timeTo || (w.time && w.time.split("~")[1]) || "";
+        document.getElementById("durationInput").value = w.duration || "60";
+        document.getElementById("distanceInput").value = w.distance || "";
+        document.getElementById("paceInput").value = w.pace || "";
+        document.getElementById("placeInput").value = w.place || "";
+        document.getElementById("memoInput").value = w.memo || "";
+        const existingMatches = getItemMatches(w).map((m) => ({
+          myTeam: m.myTeam || "",
+          myScore: m.myScore ?? "",
+          oppScore: m.oppScore ?? "",
+          opponent: m.opponent || "",
+          result: m.result || "",
+          score: m.score || ""
+        }));
+        state.formMatches = existingMatches.length > 0 ? existingMatches : [{ myTeam: "", myScore: "", oppScore: "", opponent: "", result: "" }];
+        renderMatchesUI();
+        setIntensityUI(w.intensity || "적당히");
+        setModeUI(convertToDone ? "done" : (w.status === "plan" ? "plan" : "done"));
+        if (convertToDone) syncDurationFromTimeRange();
+        renderSportPicker();
+        renderPlaceSuggestions();
+        sheetBackdrop.classList.add("open");
+      }
+
+      document.getElementById("openAddBtn").addEventListener("click", () => {
+        const defaultMode = state.selectedDate < todayStr() ? "done" : "plan";
+        openAddSheet(state.selectedDate, defaultMode);
+      });
+      document.getElementById("closeSheetBtn").addEventListener("click", () => sheetBackdrop.classList.remove("open"));
+      sheetBackdrop.addEventListener("click", (e) => {
+        if (e.target === sheetBackdrop) sheetBackdrop.classList.remove("open");
+      });
+
+      document.querySelectorAll(".mode-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.manualModePicked = true;
+          setModeUI(btn.dataset.mode);
+        });
+      });
+
+      document.getElementById("dateInput").addEventListener("change", (e) => {
+        if (!document.getElementById("editId").value && !state.manualModePicked && e.target.value) {
+          setModeUI(e.target.value < todayStr() ? "done" : "plan");
+        }
+      });
+
+      document.getElementById("placeInput").addEventListener("input", renderPlaceSuggestions);
+      document.getElementById("placeInput").addEventListener("focus", renderPlaceSuggestions);
+
+      document.querySelectorAll("[data-min]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.getElementById("durationInput").value = btn.dataset.min;
+          updatePaceHint();
+        });
+      });
+
+      document.getElementById("timeFromInput").addEventListener("input", syncDurationFromTimeRange);
+      document.getElementById("timeFromInput").addEventListener("change", syncDurationFromTimeRange);
+      document.getElementById("timeToInput").addEventListener("input", syncDurationFromTimeRange);
+      document.getElementById("timeToInput").addEventListener("change", syncDurationFromTimeRange);
+
+      document.getElementById("durationInput").addEventListener("input", updatePaceHint);
+      document.getElementById("distanceInput").addEventListener("input", updatePaceHint);
+      document.getElementById("paceInput").addEventListener("input", updatePaceHint);
+
+      document.getElementById("addMatchBtn").addEventListener("click", () => {
+        state.formMatches.push({ myTeam: "", myScore: "", oppScore: "", opponent: "", result: "" });
+        renderMatchesUI();
+      });
+
+      document.querySelectorAll(".intensity-opt").forEach((btn) => {
+        btn.addEventListener("click", () => setIntensityUI(btn.dataset.val));
+      });
+
+      document.getElementById("workoutForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const existingId = document.getElementById("editId").value;
+        const id = existingId || `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        let createdAt = Date.now();
+        if (existingId) {
+          const old = loadAllItems().find((x) => x.id === existingId);
+          if (old && old.createdAt) createdAt = old.createdAt;
+        }
+
+        const isPlan = state.formMode === "plan";
+        const isRun = state.formSport === "running";
+        const isMatchSport = state.formSport === "tennis" || state.formSport === "badminton" || state.formSport === "soccer";
+        const dateVal = document.getElementById("dateInput").value;
+        const tFrom = document.getElementById("timeFromInput").value;
+        const tTo = document.getElementById("timeToInput").value;
+        const cleanedMatches = (!isPlan && isMatchSport)
+          ? state.formMatches
+              .map((m) => ({
+                myTeam: (m.myTeam || "").trim(),
+                myScore: String(m.myScore ?? "").trim(),
+                oppScore: String(m.oppScore ?? "").trim(),
+                opponent: (m.opponent || "").trim(),
+                result: getMatchResult(m),
+                score: (m.score || "").trim()
+              }))
+              .filter((m) => m.myTeam || m.myScore || m.oppScore || m.opponent || m.result || m.score)
+          : [];
+        const item = {
+          id,
+          status: isPlan ? "plan" : "done",
+          sport: state.formSport,
+          customSport: state.formSport === "other" ? document.getElementById("customSportInput").value.trim() : "",
+          date: dateVal,
+          timeFrom: tFrom,
+          timeTo: tTo,
+          time: tTo ? `${tFrom}~${tTo}` : tFrom,
+          duration: isPlan ? 0 : (Number(document.getElementById("durationInput").value) || 60),
+          distance: (!isPlan && isRun) ? (Number(document.getElementById("distanceInput").value) || 0) : 0,
+          pace: (!isPlan && isRun) ? document.getElementById("paceInput").value.trim() : "",
+          matches: cleanedMatches,
+          place: document.getElementById("placeInput").value.trim(),
+          intensity: isPlan ? "" : state.formIntensity,
+          memo: document.getElementById("memoInput").value.trim(),
+          createdAt
+        };
+
+        try {
+          await saveWorkoutItem(item);
+          if (dateVal) {
+            state.selectedDate = dateVal;
+            const [ny, nm] = dateVal.split("-").map(Number);
+            state.calYear = ny;
+            state.calMonth = nm - 1;
+          }
+          sheetBackdrop.classList.remove("open");
+          state.syncError = "";
+          render();
+          showToast(isPlan ? "일정을 저장했어요" : "기록을 저장했어요");
+        } catch (err) {
+          state.syncError = "저장에 실패했어요. 잠시 후 다시 시도해 주세요.";
+          render();
+        }
+      });
+
+      window.addEventListener("storage", (e) => {
+        if (e.key === STORAGE_KEY) {
+          state.items = readStore();
+          render();
+        }
+      });
+
+      document.getElementById("exportBtn").addEventListener("click", exportBackup);
+      document.getElementById("importBtn").addEventListener("click", () => {
+        document.getElementById("importFile").click();
+      });
+      document.getElementById("importFile").addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (file) importBackupFile(file);
+        e.target.value = "";
+      });
+
+      checkStorage();
+      loadWorkouts();
+      render();
+    })();
+  </script>
+</body>
+</html>
