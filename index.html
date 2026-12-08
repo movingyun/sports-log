@@ -1377,6 +1377,47 @@
       letter-spacing: -0.01em;
     }
 
+    .set-head-tools {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      margin-left: auto;
+      min-width: 0;
+    }
+
+    /* 세트마다 [중량 | 맨몸] — 맨몸이면 무게 칸 없이 횟수만 적는다. */
+    .bw-seg {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border: 1px solid var(--hair-2);
+      border-radius: 999px;
+      background: #15181B;
+    }
+
+    .bw-opt {
+      border: 0;
+      background: transparent;
+      color: var(--text-3);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.3;
+      padding: 3px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+
+    .bw-opt.active {
+      background: var(--accent);
+      color: #05170B;
+      font-weight: 800;
+    }
+
     .set-del-btn {
       border: 0;
       background: transparent;
@@ -1394,6 +1435,10 @@
       gap: 5px;
       min-width: 0;
     }
+
+    /* 맨몸 세트: 무게 칸을 빼고 운동명이 넓어진다. */
+    .set-inputs.is-bw { grid-template-columns: minmax(0, 1fr) 48px; }
+    .set-row.bw .set-wt-inp { display: none; }
 
     .set-ex-inp,
     .set-num-inp {
@@ -1991,7 +2036,10 @@
               .map((s) => ({
                 exercise: String(s.exercise || ""),
                 weight: s.weight === undefined || s.weight === null ? "" : String(s.weight),
-                reps: s.reps === undefined || s.reps === null ? "" : String(s.reps)
+                reps: s.reps === undefined || s.reps === null ? "" : String(s.reps),
+                // 예전 기록·백업에는 이 값이 없다. 없으면 '중량'으로 읽는다.
+                bodyweight: s.bodyweight === true || s.bodyweight === 1 ||
+                  String(s.bodyweight) === "true" || String(s.bodyweight) === "1"
               }))
           : [];
         const item = {
@@ -2741,7 +2789,7 @@
         return Array.isArray(w.sets) ? w.sets : [];
       }
 
-      // 세트 기록을 한 줄로: "벤치프레스 · 4세트" / "벤치프레스 외 1종 · 4세트" / "4세트"
+      // 세트 기록을 한 줄로: "벤치프레스 · 4세트" / "벤치프레스 외 1종 · 4세트" / "턱걸이 · 2세트 (맨몸)"
       function setSummaryText(w) {
         const sets = getItemSets(w);
         if (sets.length === 0) return "";
@@ -2750,10 +2798,12 @@
           const name = String(s.exercise || "").trim();
           if (name && names.indexOf(name) === -1) names.push(name);
         });
+        // 맨몸 세트는 무게가 없으니 '0kg' 대신 (맨몸)으로 알려 준다.
+        const bwText = sets.every((s) => s && s.bodyweight) ? " (맨몸)" : "";
         const countText = `${sets.length}세트`;
-        if (names.length === 0) return countText;
-        if (names.length === 1) return `${names[0]} · ${countText}`;
-        return `${names[0]} 외 ${names.length - 1}종 · ${countText}`;
+        if (names.length === 0) return `${countText}${bwText}`;
+        if (names.length === 1) return `${names[0]} · ${countText}${bwText}`;
+        return `${names[0]} 외 ${names.length - 1}종 · ${countText}${bwText}`;
       }
 
       function totalSetCount(items) {
@@ -3806,7 +3856,8 @@
 
       /* ---------------- 헬스 세트 기록 ---------------- */
       function emptySetRow() {
-        return { exercise: "", weight: "", reps: "", sameAsPrev: false };
+        // 새 세트는 언제나 '중량'으로 시작한다.
+        return { exercise: "", weight: "", reps: "", sameAsPrev: false, bodyweight: false };
       }
 
       function setText(v) {
@@ -3828,6 +3879,7 @@
           return;
         }
         listEl.innerHTML = state.formSets.map((s, idx) => {
+          const bw = !!s.bodyweight;
           const sameHtml = idx > 0
             ? `
             <label class="same-prev">
@@ -3836,14 +3888,20 @@
             </label>`
             : "";
           return `
-            <div class="set-row" data-sidx="${idx}">
+            <div class="set-row${bw ? " bw" : ""}" data-sidx="${idx}">
               <div class="set-row-head">
                 <span class="set-no">${idx + 1}세트</span>
-                <button class="set-del-btn" type="button" data-sdel="${idx}" aria-label="${idx + 1}세트 삭제">✕</button>
+                <div class="set-head-tools">
+                  <div class="bw-seg" role="group" aria-label="${idx + 1}세트 중량 또는 맨몸">
+                    <button class="bw-opt${bw ? "" : " active"}" type="button" data-sbw-idx="${idx}" data-sbw-val="0" aria-pressed="${bw ? "false" : "true"}">중량</button>
+                    <button class="bw-opt${bw ? " active" : ""}" type="button" data-sbw-idx="${idx}" data-sbw-val="1" aria-pressed="${bw ? "true" : "false"}">맨몸</button>
+                  </div>
+                  <button class="set-del-btn" type="button" data-sdel="${idx}" aria-label="${idx + 1}세트 삭제">✕</button>
+                </div>
               </div>
-              <div class="set-inputs">
+              <div class="set-inputs${bw ? " is-bw" : ""}">
                 <input class="set-ex-inp" type="text" placeholder="운동명" maxlength="24" value="${escapeHtml(s.exercise)}" data-sex-idx="${idx}" aria-label="${idx + 1}세트 운동명" />
-                <input class="set-num-inp" type="text" inputmode="decimal" placeholder="kg" maxlength="6" value="${escapeHtml(setText(s.weight))}" data-swt-idx="${idx}" aria-label="${idx + 1}세트 무게" />
+                <input class="set-num-inp set-wt-inp" type="text" inputmode="decimal" placeholder="kg" maxlength="6" value="${escapeHtml(setText(s.weight))}" data-swt-idx="${idx}" aria-label="${idx + 1}세트 무게" />
                 <input class="set-num-inp" type="text" inputmode="numeric" placeholder="회" maxlength="4" value="${escapeHtml(setText(s.reps))}" data-srp-idx="${idx}" aria-label="${idx + 1}세트 횟수" />
               </div>
               ${sameHtml}
@@ -3863,6 +3921,25 @@
         });
       }
 
+      // 토글만 눌렀을 때는 목록을 다시 그리지 않고 그 세트의 표시만 바꾼다. (치는 중인 칸을 건드리지 않게)
+      function setBodyweightUI(idx, on) {
+        const listEl = document.getElementById("setsList");
+        if (!listEl || typeof listEl.querySelector !== "function") return;
+        const row = listEl.querySelector(`.set-row[data-sidx="${idx}"]`);
+        if (!row) return;
+        row.classList.toggle("bw", !!on);
+        const inputs = row.querySelector(".set-inputs");
+        if (inputs) inputs.classList.toggle("is-bw", !!on);
+        row.querySelectorAll("[data-sbw-idx]").forEach((btn) => {
+          const val = btn.dataset && btn.dataset.sbwVal !== undefined
+            ? btn.dataset.sbwVal
+            : btn.getAttribute("data-sbw-val");
+          const active = (val === "1") === !!on;
+          btn.classList.toggle("active", active);
+          btn.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+      }
+
       // '위와 동일'을 켜 둔 세트는 바로 위 세트 값을 따라간다. 위 세트를 고치면 연달아 함께 바뀐다.
       function syncFollowingSets(fromIdx) {
         for (let j = Math.max(1, fromIdx + 1); j < state.formSets.length; j += 1) {
@@ -3872,7 +3949,9 @@
           s.exercise = setText(prev.exercise);
           s.weight = setText(prev.weight);
           s.reps = setText(prev.reps);
+          s.bodyweight = !!prev.bodyweight;
           syncSetInputs(j);
+          setBodyweightUI(j, s.bodyweight);
         }
       }
 
@@ -3887,7 +3966,9 @@
         s.exercise = setText(prev.exercise);
         s.weight = setText(prev.weight);
         s.reps = setText(prev.reps);
+        s.bodyweight = !!prev.bodyweight;
         syncSetInputs(idx);
+        setBodyweightUI(idx, s.bodyweight);
         syncFollowingSets(idx);
       }
 
@@ -3951,6 +4032,22 @@
 
         setsListEl.addEventListener("click", (e) => {
           const t = e && e.target;
+          let bwBtn = t && t.dataset && t.dataset.sbwIdx !== undefined ? t : null;
+          if (!bwBtn && t && typeof t.closest === "function") bwBtn = t.closest("[data-sbw-idx]");
+          if (bwBtn) {
+            const bIdx = Number(bwBtn.dataset && bwBtn.dataset.sbwIdx !== undefined
+              ? bwBtn.dataset.sbwIdx
+              : bwBtn.getAttribute("data-sbw-idx"));
+            const bRow = state.formSets[bIdx];
+            if (!bRow) return;
+            const bVal = bwBtn.dataset && bwBtn.dataset.sbwVal !== undefined
+              ? bwBtn.dataset.sbwVal
+              : bwBtn.getAttribute("data-sbw-val");
+            bRow.bodyweight = bVal === "1";
+            setBodyweightUI(bIdx, bRow.bodyweight);
+            syncFollowingSets(bIdx);
+            return;
+          }
           let btn = t && t.dataset && t.dataset.sdel !== undefined ? t : null;
           if (!btn && t && typeof t.closest === "function") btn = t.closest("[data-sdel]");
           if (btn) deleteSetRow(Number(btn.dataset.sdel));
@@ -4097,6 +4194,7 @@
           exercise: setText(s.exercise),
           weight: setText(s.weight),
           reps: setText(s.reps),
+          bodyweight: !!s.bodyweight,
           sameAsPrev: false
         }));
         if (state.formSets.length === 0) state.formSets = [emptySetRow()];
@@ -4234,8 +4332,10 @@
           ? state.formSets
               .map((s) => ({
                 exercise: setText(s.exercise).trim(),
-                weight: setText(s.weight).trim(),
-                reps: setText(s.reps).trim()
+                // 맨몸 세트는 무게를 남기지 않는다. (숨긴 칸에 남은 값은 버린다)
+                weight: s.bodyweight ? "" : setText(s.weight).trim(),
+                reps: setText(s.reps).trim(),
+                bodyweight: !!s.bodyweight
               }))
               .filter((s) => s.exercise || s.weight || s.reps)
           : [];
