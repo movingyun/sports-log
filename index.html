@@ -1433,6 +1433,13 @@
       color: var(--text-3);
     }
 
+    .data-hint {
+      margin: 12px 0 0;
+      font-size: 11.5px;
+      line-height: 1.6;
+      color: var(--text-3);
+    }
+
     /* ---------------- Toast ---------------- */
     .toast {
       position: fixed;
@@ -1737,10 +1744,12 @@
       <p class="data-desc">기록은 이 브라우저에만 저장됩니다. 기기를 바꾸거나 브라우저 데이터를 지우기 전에 JSON 파일로 백업해 두세요. 불러오기는 지금 기록에 더해지고, 같은 기록(id)은 백업 파일 내용으로 바뀝니다.</p>
       <div class="data-actions">
         <button class="data-btn primary" id="exportBtn" type="button">⬇ JSON 내보내기</button>
-        <button class="data-btn" id="importBtn" type="button">⬆ JSON 불러오기</button>
+        <button class="data-btn" id="importBtn" type="button">⬆ 파일 불러오기</button>
       </div>
-      <input type="file" id="importFile" accept="application/json,.json" hidden />
+      <input type="file" id="importFile" hidden
+             accept=".json,.csv,.gpx,.tcx,application/json,text/csv,application/gpx+xml,text/xml" />
       <p class="data-count" id="dataCount">0건 저장됨</p>
+      <p class="data-hint" id="importHint">JSON 백업 파일, 스트라바·가민 CSV, GPX·TCX 파일을 그대로 불러올 수 있어요. 같은 기록(id)은 중복되지 않고 내용만 바뀝니다.</p>
     </div>
   </div>
 
@@ -1956,27 +1965,563 @@
         showToast(items.length > 0 ? `${items.length}건을 백업 파일로 내보냈어요` : "빈 기록장을 백업 파일로 내보냈어요");
       }
 
-      function importBackupFile(file) {
+      /* =================================================================
+       * 파일 불러오기: JSON 백업 · CSV(스트라바/가민) · GPX · TCX 자동 판별
+       *  - 버튼은 하나. 고른 파일의 확장자와 본문을 보고 형식을 알아낸다.
+       *  - 파서는 브라우저 표준만 쓴다(외부 라이브러리 없음).
+       * ================================================================= */
+
+      // 기록장은 한국 시간(KST)으로 시각을 보여 준다. 파일마다 시간 표기가 달라서
+      // 아래 parseDateCell이 모두 이 기준(epoch ms)으로 맞춰 준다.
+      const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+      function pad2(n) { return String(n).padStart(2, "0"); }
+      function round2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
+
+      function kstParts(ms) {
+        const d = new Date(ms + KST_OFFSET_MS);
+        return {
+          y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, d: d.getUTCDate(),
+          h: d.getUTCHours(), mi: d.getUTCMinutes(), s: d.getUTCSeconds()
+        };
+      }
+      function kstDateStr(ms) {
+        const p = kstParts(ms);
+        return `${p.y}-${pad2(p.mo)}-${pad2(p.d)}`;
+      }
+      function kstTimeStr(ms) {
+        const p = kstParts(ms);
+        return `${pad2(p.h)}:${pad2(p.mi)}`;
+      }
+
+      const MONTH_NAMES = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+
+      /*
+       * 파일에 적힌 날짜 문자열 → { ms: epoch(ms), hasTime: 시각이 적혀 있었는지 }
+       *   "Dec 6, 2026, 4:56:00 AM"   스트라바 내보내기 → UTC로 적힌다
+       *   "2026년 12월 6일 오후 1:56"  한글 내보내기 → UTC로 적힌다
+       *   "2026-12-06 13:56:00"       가민·일반 CSV → 그 기기의 벽시계 시각(KST)으로 본다
+       *   "2026-12-06T04:56:00Z"      타임존이 적혀 있으면 그대로 환산한다
+       */
+      function parseDateCell(raw) {
+        const s = String(raw == null ? "" : raw).trim().replace(/^"|"$/g, "").replace(/\s+/g, " ");
+        if (!s) return null;
+        let y, mo, d, h = 0, mi = 0, se = 0, hasTime = false, zone = "";
+        let m = s.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?\s*(Z|[+-]\d{2}:?\d{2})?$/i);
+        if (m) {
+          y = Number(m[1]); mo = Number(m[2]); d = Number(m[3]);
+          if (m[4] !== undefined) {
+            h = Number(m[4]); mi = Number(m[5]); se = Number(m[6] || 0); hasTime = true;
+          }
+          zone = m[7] || "";
+        } else if ((m = s.match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})(?:,?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([APap][Mm])?)?/))) {
+          const mon = MONTH_NAMES[m[1].slice(0, 3).toLowerCase()];
+          if (mon === undefined) return null;
+          y = Number(m[3]); mo = mon + 1; d = Number(m[2]);
+          if (m[4] !== undefined) {
+            h = Number(m[4]); mi = Number(m[5]); se = Number(m[6] || 0); hasTime = true;
+            const ap = (m[7] || "").toLowerCase();
+            if (ap === "pm" && h < 12) h += 12;
+            if (ap === "am" && h === 12) h = 0;
+          }
+          zone = "Z";
+        } else if ((m = s.match(/^(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일(?:\s*(오전|오후|AM|PM)?\s*(\d{1,2})시(?:\s*(\d{1,2})분)?)?/))) {
+          y = Number(m[1]); mo = Number(m[2]); d = Number(m[3]);
+          if (m[5] !== undefined) {
+            h = Number(m[5]); mi = Number(m[6] || 0); hasTime = true;
+            if (/오후|PM/i.test(m[4] || "") && h < 12) h += 12;
+            if (/오전|AM/i.test(m[4] || "") && h === 12) h = 0;
+          }
+          zone = "Z";
+        } else if ((m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([APap][Mm])?)?/))) {
+          // 12/6/2026 13:56 (미국식) — 두 번째/세 번째가 12를 넘으면 날짜·달을 바꾼다
+          const a = Number(m[1]), b = Number(m[2]);
+          y = Number(m[3]);
+          mo = a > 12 ? b : a;
+          d = a > 12 ? a : b;
+          if (m[4] !== undefined) {
+            h = Number(m[4]); mi = Number(m[5]); se = Number(m[6] || 0); hasTime = true;
+            const ap = (m[7] || "").toLowerCase();
+            if (ap === "pm" && h < 12) h += 12;
+            if (ap === "am" && h === 12) h = 0;
+          }
+          zone = "Z";
+        } else {
+          return null;
+        }
+        if (!(mo >= 1 && mo <= 12) || !(d >= 1 && d <= 31) || !(h >= 0 && h <= 23) || !(mi >= 0 && mi <= 59)) return null;
+        let ms = Date.UTC(y, mo - 1, d, h, mi, se);
+        if (zone && zone.toUpperCase() !== "Z") {
+          const sign = zone.charAt(0) === "-" ? -1 : 1;
+          const digits = zone.slice(1).replace(":", "");
+          const oh = Number(digits.slice(0, 2)) || 0;
+          const om = Number(digits.slice(2, 4)) || 0;
+          ms -= sign * (oh * 60 + om) * 60000;
+        } else if (!zone) {
+          // 타임존 표기가 없는 수치 형식은 이미 KST 벽시계 시각이다.
+          ms -= KST_OFFSET_MS;
+        }
+        return { ms, hasTime };
+      }
+
+      /* "37:09" / "1:02:03" / "2230"(초) / "1시간 2분" → 초 */
+      function parseDurationSeconds(v) {
+        const s = String(v == null ? "" : v).trim().replace(/^"|"$/g, "");
+        if (!s) return 0;
+        if (/^\d+(?:[.,]\d+)?$/.test(s)) return Math.round(Number(s.replace(",", ".")));
+        const hms = s.match(/^(\d{1,3}):(\d{1,2})(?::(\d{1,2}))?$/);
+        if (hms) {
+          if (hms[3] !== undefined) return Number(hms[1]) * 3600 + Number(hms[2]) * 60 + Number(hms[3]);
+          return Number(hms[1]) * 60 + Number(hms[2]);
+        }
+        const ko = s.match(/(?:(\d+)\s*시간)?\s*(?:(\d+)\s*분)?\s*(?:(\d+)\s*초)?/);
+        if (ko && (ko[1] || ko[2] || ko[3])) {
+          return (Number(ko[1]) || 0) * 3600 + (Number(ko[2]) || 0) * 60 + (Number(ko[3]) || 0);
+        }
+        return 0;
+      }
+
+      /* 러닝 페이스 표기: 6'07" (초는 내림 — 러닝 앱들이 보여 주는 방식) */
+      function paceTextFrom(seconds, km) {
+        const sec = Number(seconds) || 0;
+        const d = Number(km) || 0;
+        if (sec <= 0 || d <= 0) return "";
+        const perKm = Math.floor(sec / d);
+        return `${Math.floor(perKm / 60)}'${pad2(perKm % 60)}"`;
+      }
+
+      /* CSV의 거리 칸 → km. 스트라바는 첫 Distance가 km, 뒤쪽 Distance가 m다. */
+      function distanceKmFromNumber(n, seconds) {
+        const d = Number(n);
+        if (!isFinite(d) || d <= 0) return 0;
+        if (d >= 1000) return round2(d / 1000);           // 미터로 적힌 값
+        if (d > 100) {
+          const hrs = Number(seconds) > 0 ? Number(seconds) / 3600 : 0;
+          if (!hrs || d / hrs > 60) return round2(d / 1000);  // 100km를 한 시간 안에? 미터로 본다
+        }
+        return round2(d);
+      }
+      function distanceKmFromCell(raw, seconds) {
+        let s = String(raw == null ? "" : raw).trim().replace(/^"|"$/g, "");
+        if (!s) return 0;
+        s = s.replace(/\s*(km|mi|m)\s*$/i, "").replace(/\s/g, "");
+        // 유럽식 소수 쉼표("4,97")만 쉼표를 소수점으로 본다.
+        if (/^\d{1,3},\d{1,3}$/.test(s)) s = s.replace(",", ".");
+        const n = Number(s);
+        return distanceKmFromNumber(n, seconds);
+      }
+
+      const SPORT_BY_TYPE = {
+        run: "running", running: "running", "trail run": "running", "trail running": "running",
+        "virtual run": "running", "virtualrun": "running", "track run": "running", jogging: "running",
+        "러닝": "running", "달리기": "running", "조깅": "running", "실외 달리기": "running", "실내 달리기": "running",
+        tennis: "tennis", "테니스": "tennis",
+        badminton: "badminton", "배드민턴": "badminton",
+        soccer: "soccer", football: "soccer", "축구": "soccer",
+        "weight training": "fitness", weighttraining: "fitness", workout: "fitness", "strength training": "fitness",
+        strength: "fitness", crossfit: "fitness", "헬스": "fitness", "근력 운동": "fitness", "근력운동": "fitness",
+        "웨이트 트레이닝": "fitness", "실내 근력 운동": "fitness"
+      };
+
+      function sportFromType(typeRaw) {
+        const raw = String(typeRaw == null ? "" : typeRaw).trim().replace(/^"|"$/g, "");
+        const key = raw.toLowerCase();
+        if (SPORT_BY_TYPE[key]) return { sport: SPORT_BY_TYPE[key], customSport: "" };
+        if (/run|달리기|러닝|조깅/.test(key)) return { sport: "running", customSport: "" };
+        if (/tennis|테니스/.test(key)) return { sport: "tennis", customSport: "" };
+        if (/badminton|배드민턴/.test(key)) return { sport: "badminton", customSport: "" };
+        if (/soccer|football|축구/.test(key)) return { sport: "soccer", customSport: "" };
+        if (/weight|strength|workout|헬스|근력|crossfit|circuit/.test(key)) return { sport: "fitness", customSport: "" };
+        return { sport: "other", customSport: raw };
+      }
+
+      /* ---- CSV (RFC-4180: 따옴표·줄바꿈·쉼표가 값 안에 있어도 읽는다) ---- */
+      function parseCsvRows(text) {
+        const s = String(text == null ? "" : text).replace(/^\uFEFF/, "");
+        const rows = [];
+        let row = [], field = "", inQuotes = false;
+        for (let i = 0; i < s.length; i++) {
+          const c = s.charAt(i);
+          if (inQuotes) {
+            if (c === '"') {
+              if (s.charAt(i + 1) === '"') { field += '"'; i++; }
+              else inQuotes = false;
+            } else {
+              field += c;
+            }
+          } else if (c === '"') {
+            inQuotes = true;
+          } else if (c === ",") {
+            row.push(field); field = "";
+          } else if (c === "\n") {
+            row.push(field); rows.push(row); row = []; field = "";
+          } else if (c !== "\r") {
+            field += c;
+          }
+        }
+        if (field !== "" || row.length > 0) { row.push(field); rows.push(row); }
+        return rows.filter((r) => r.some((v) => String(v).trim() !== ""));
+      }
+
+      function normHeader(v) {
+        return String(v == null ? "" : v).toLowerCase().replace(/^\uFEFF/, "").replace(/^"|"$/g, "")
+          .replace(/[\s_]+/g, " ").trim();
+      }
+
+      const CSV_HEADER_ALIASES = {
+        id: ["activity id", "활동 id", "activityid", "id"],
+        date: ["activity date", "date", "날짜", "활동 날짜", "시작 시간", "시작시간", "start time", "starttime"],
+        name: ["activity name", "title", "name", "제목", "이름", "활동 이름"],
+        type: ["activity type", "sport", "type", "종목", "활동 유형", "운동 종류", "활동 종류"],
+        moving: ["moving time", "이동 시간", "움직인 시간", "movingtime"],
+        elapsed: ["elapsed time", "time", "총 시간", "경과 시간", "시간", "duration", "소요 시간"],
+        description: ["activity description", "description", "notes", "note", "설명", "메모", "비고"]
+      };
+
+      function findHeaderIndex(headers, names) {
+        for (let i = 0; i < names.length; i++) {
+          const at = headers.indexOf(names[i]);
+          if (at >= 0) return at;
+        }
+        return -1;
+      }
+      function findHeaderPrefix(headers, prefix) {
+        const out = [];
+        for (let i = 0; i < headers.length; i++) {
+          const h = headers[i];
+          if (h === prefix || h.indexOf(prefix + ".") === 0 || h.indexOf(prefix + " ") === 0) out.push(i);
+        }
+        return out;
+      }
+
+      function parseCsvWorkouts(text) {
+        const rows = parseCsvRows(text);
+        if (rows.length < 2) return null;
+        let headerRow = 0;
+        let headers = rows[0].map(normHeader);
+        const looksLikeHeader = (arr) => arr.some((h) => /activity|date|날짜|distance|거리|type|종목|time|시간/.test(h));
+        for (let i = 0; i < Math.min(rows.length, 5); i++) {
+          const cand = rows[i].map(normHeader);
+          if (looksLikeHeader(cand) && cand.filter((v) => v !== "").length >= 3) {
+            headerRow = i; headers = cand; break;
+          }
+        }
+        const idx = {};
+        Object.keys(CSV_HEADER_ALIASES).forEach((k) => { idx[k] = findHeaderIndex(headers, CSV_HEADER_ALIASES[k]); });
+        if (idx.date < 0) return null;
+        const distCols = findHeaderPrefix(headers, "distance");
+        const isStrava = headers.indexOf("activity id") >= 0 || headers.indexOf("moving time") >= 0 || headers.indexOf("activity name") >= 0;
+        const label = isStrava ? "스트라바 CSV" : "가민 CSV";
+        const items = [];
+        const usedIds = {};
+        for (let r = headerRow + 1; r < rows.length; r++) {
+          const row = rows[r];
+          const cell = (i) => (i >= 0 && i < row.length ? String(row[i] == null ? "" : row[i]) : "");
+          const dt = parseDateCell(cell(idx.date));
+          if (!dt) continue;
+          const typeRaw = cell(idx.type);
+          const info = typeRaw ? sportFromType(typeRaw) : { sport: "running", customSport: "" };
+          const elapsedSec = parseDurationSeconds(cell(idx.elapsed));
+          const movingSec = parseDurationSeconds(cell(idx.moving));
+          const windowSec = elapsedSec > 0 ? elapsedSec : movingSec;
+          const paceSec = movingSec > 0 ? movingSec : elapsedSec;
+          let km = 0;
+          for (let k = 0; k < distCols.length; k++) {
+            const v = distanceKmFromCell(cell(distCols[k]), paceSec);
+            if (v > 0) { km = v; break; }
+          }
+          const dateStr = kstDateStr(dt.ms);
+          const timeFrom = dt.hasTime ? kstTimeStr(dt.ms) : "";
+          const timeTo = dt.hasTime && windowSec > 0 ? kstTimeStr(dt.ms + windowSec * 1000) : "";
+          const duration = windowSec > 0 ? Math.max(1, Math.round(windowSec / 60)) : 0;
+          const memoParts = [];
+          const nm = cell(idx.name).trim();
+          if (nm) memoParts.push(nm);
+          const note = cell(idx.description).trim();
+          if (note) memoParts.push(note);
+          const actId = cell(idx.id).trim().replace(/[^0-9A-Za-z_-]/g, "");
+          let id = actId ? `${isStrava ? "strava" : "garmin"}-${actId}` : "";
+          if (!id) {
+            id = `${isStrava ? "strava" : "csv"}-${dateStr.replace(/-/g, "")}-` +
+              `${(timeFrom || "0000").replace(":", "")}-${info.sport}-${Math.round(km * 100)}`;
+          }
+          if (usedIds[id]) { usedIds[id] += 1; id = `${id}-${usedIds[id]}`; }
+          else usedIds[id] = 1;
+          items.push({
+            id,
+            status: "done",
+            sport: info.sport,
+            customSport: info.customSport,
+            date: dateStr,
+            timeFrom,
+            timeTo,
+            time: timeTo ? `${timeFrom}~${timeTo}` : timeFrom,
+            duration,
+            distance: info.sport === "running" ? km : 0,
+            pace: info.sport === "running" ? paceTextFrom(paceSec, km) : "",
+            matches: [],
+            sets: [],
+            place: "",
+            intensity: "",
+            memo: memoParts.join(" · "),
+            createdAt: dt.ms || 0
+          });
+        }
+        return { label, items };
+      }
+
+      /* ---- XML 도우미 (DOMParser 없이도 도는 정규식 기반) ---- */
+      function decodeXmlText(s) {
+        return String(s == null ? "" : s)
+          .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+          .replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCharCode(parseInt(h, 16)))
+          .replace(/&#(\d+);/g, (m, d) => String.fromCharCode(Number(d)))
+          .replace(/&amp;/g, "&");
+      }
+      function xmlTagText(block, tag) {
+        const m = String(block || "").match(new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">", "i"));
+        return m ? decodeXmlText(m[1]).replace(/<[^>]*>/g, "").trim() : "";
+      }
+      function xmlAttr(attrs, name) {
+        const m = String(attrs || "").match(new RegExp(name + "\\s*=\\s*[\"']([^\"']*)[\"']", "i"));
+        return m ? decodeXmlText(m[1]) : "";
+      }
+
+      function haversineKm(a, b) {
+        const R = 6371.0088;
+        const rad = Math.PI / 180;
+        const dLat = (b.lat - a.lat) * rad;
+        const dLon = (b.lon - a.lon) * rad;
+        const s1 = Math.sin(dLat / 2);
+        const s2 = Math.sin(dLon / 2);
+        const h = s1 * s1 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * s2 * s2;
+        return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+      }
+
+      /* ---- GPX ---- */
+      function gpxSegments(text) {
+        const segs = [];
+        const re = /<trkseg\b[^>]*>([\s\S]*?)<\/trkseg>/gi;
+        let m;
+        while ((m = re.exec(text))) segs.push(m[1]);
+        if (segs.length === 0) segs.push(text);
+        return segs;
+      }
+      function gpxPoints(block) {
+        const pts = [];
+        const re = /<trkpt\b([^>]*)>([\s\S]*?)<\/trkpt>/gi;
+        let m;
+        while ((m = re.exec(block))) {
+          const lat = Number(xmlAttr(m[1], "lat"));
+          const lon = Number(xmlAttr(m[1], "lon"));
+          if (!isFinite(lat) || !isFinite(lon)) continue;
+          pts.push({ lat, lon, time: xmlTagText(m[2], "time") });
+        }
+        return pts;
+      }
+
+      function parseGpxWorkout(text) {
+        const segs = gpxSegments(text);
+        let km = 0;
+        const times = [];
+        let firstPoint = null, lastPoint = null, pointCount = 0;
+        for (let i = 0; i < segs.length; i++) {
+          const pts = gpxPoints(segs[i]);
+          for (let j = 0; j < pts.length; j++) {
+            const p = pts[j];
+            if (!firstPoint) firstPoint = p;
+            if (lastPoint) km += haversineKm(lastPoint, p);
+            lastPoint = p;
+            pointCount += 1;
+            if (p.time) times.push(p.time);
+          }
+        }
+        const head = text.slice(0, 12000);
+        const name = xmlTagText(head, "name") || xmlTagText((text.match(/<trk\b[^>]*>[\s\S]*?<\/trk>/i) || [""])[0], "name");
+        const typeRaw = xmlTagText((text.match(/<trk\b[^>]*>[\s\S]*?<\/trk>/i) || [""])[0], "type") || xmlTagText(head, "type");
+        const info = typeRaw ? sportFromType(typeRaw) : { sport: "running", customSport: "" };
+        let startMs = 0, endMs = 0;
+        if (times.length > 0) {
+          const a = parseDateCell(times[0]);
+          const b = parseDateCell(times[times.length - 1]);
+          if (a) startMs = a.ms;
+          if (b) endMs = b.ms;
+        }
+        if (!startMs) {
+          const meta = (text.match(/<metadata\b[^>]*>([\s\S]*?)<\/metadata>/i) || [])[1] || "";
+          const mt = parseDateCell(xmlTagText(meta, "time"));
+          if (mt) startMs = mt.ms;
+        }
+        const windowSec = startMs && endMs > startMs ? Math.round((endMs - startMs) / 1000) : 0;
+        const kmR = round2(km);
+        const item = {
+          id: `gpx-${startMs ? Math.round(startMs / 1000) : `n${pointCount}-${Math.round(kmR * 100)}`}`,
+          status: "done",
+          sport: info.sport,
+          customSport: info.customSport,
+          date: startMs ? kstDateStr(startMs) : "",
+          timeFrom: startMs ? kstTimeStr(startMs) : "",
+          timeTo: startMs && windowSec > 0 ? kstTimeStr(endMs) : "",
+          time: "",
+          duration: windowSec > 0 ? Math.max(1, Math.round(windowSec / 60)) : 0,
+          distance: info.sport === "running" ? kmR : 0,
+          pace: info.sport === "running" ? paceTextFrom(windowSec, kmR) : "",
+          matches: [],
+          sets: [],
+          place: "",
+          intensity: "",
+          memo: name || "",
+          createdAt: startMs || 0
+        };
+        item.time = item.timeTo ? `${item.timeFrom}~${item.timeTo}` : item.timeFrom;
+        return { label: "GPX", items: [item] };
+      }
+
+      /* ---- TCX ---- */
+      function parseTcxWorkout(text) {
+        const activity = (text.match(/<Activity\b([^>]*)>([\s\S]*?)<\/Activity>/i) || []);
+        const actAttrs = activity[1] || "";
+        const actBody = activity[2] || text;
+        const sportRaw = xmlAttr(actAttrs, "Sport") || xmlTagText(actBody, "Sport");
+        const info = sportRaw ? sportFromType(sportRaw) : { sport: "running", customSport: "" };
+        const name = xmlTagText(actBody, "Notes") || "";
+        let startMs = 0, endMs = 0, secs = 0, meters = 0, kmFromTrack = 0;
+        const tpRe = /<Trackpoint\b[^>]*>([\s\S]*?)<\/Trackpoint>/gi;
+        let m, prev = null;
+        while ((m = tpRe.exec(actBody))) {
+          const body = m[1];
+          const t = parseDateCell(xmlTagText(body, "Time"));
+          if (t) {
+            if (!startMs) startMs = t.ms;
+            endMs = t.ms;
+          }
+          const lat = Number(xmlTagText(body, "LatitudeDegrees"));
+          const lon = Number(xmlTagText(body, "LongitudeDegrees"));
+          if (isFinite(lat) && isFinite(lon) && lat !== 0 && lon !== 0) {
+            const p = { lat, lon };
+            if (prev) kmFromTrack += haversineKm(prev, p);
+            prev = p;
+          }
+        }
+        const lapRe = /<Lap\b[^>]*>([\s\S]*?)<\/Lap>/gi;
+        while ((m = lapRe.exec(actBody))) {
+          secs += Number(xmlTagText(m[1], "TotalTimeSeconds")) || 0;
+          meters += Number(xmlTagText(m[1], "DistanceMeters")) || 0;
+        }
+        const idSeen = (actBody.match(/<Id>\s*([^<]+?)\s*<\/Id>/i) || [])[1] || "";
+        const idDate = parseDateCell(idSeen);
+        if (!startMs && idDate) startMs = idDate.ms;
+        if (!endMs && startMs && secs > 0) endMs = startMs + secs * 1000;
+        const windowSec = secs > 0 ? Math.round(secs) : (startMs && endMs > startMs ? Math.round((endMs - startMs) / 1000) : 0);
+        const km = round2(meters > 0 ? meters / 1000 : kmFromTrack);
+        const item = {
+          id: `tcx-${startMs ? Math.round(startMs / 1000) : `n${Math.round(km * 100)}-${windowSec}`}`,
+          status: "done",
+          sport: info.sport,
+          customSport: info.customSport,
+          date: startMs ? kstDateStr(startMs) : "",
+          timeFrom: startMs ? kstTimeStr(startMs) : "",
+          timeTo: startMs && windowSec > 0 && endMs ? kstTimeStr(endMs) : "",
+          time: "",
+          duration: windowSec > 0 ? Math.max(1, Math.round(windowSec / 60)) : 0,
+          distance: info.sport === "running" ? km : 0,
+          pace: info.sport === "running" ? paceTextFrom(windowSec, km) : "",
+          matches: [],
+          sets: [],
+          place: "",
+          intensity: "",
+          memo: name,
+          createdAt: startMs || 0
+        };
+        item.time = item.timeTo ? `${item.timeFrom}~${item.timeTo}` : item.timeFrom;
+        return { label: "TCX", items: [item] };
+      }
+
+      /* ---- 형식 판별 ---- */
+      function detectImportKind(name, text) {
+        const lower = String(name || "").toLowerCase();
+        const ext = (lower.match(/\.([a-z0-9]+)$/) || [])[1] || "";
+        const body = String(text == null ? "" : text).replace(/^\uFEFF/, "").replace(/^\s+/, "");
+        const head = body.slice(0, 20000);
+        if (ext === "json") return "json";
+        if (ext === "gpx") return "gpx";
+        if (ext === "tcx") return "tcx";
+        if (ext === "csv" || ext === "tsv") return "csv";
+        if (body.charAt(0) === "{" || body.charAt(0) === "[") return "json";
+        if (/<gpx[\s>]/i.test(head)) return "gpx";
+        if (/<TrainingCenterDatabase[\s>]/i.test(head)) return "tcx";
+        if (/<trkpt[\s>]/i.test(head)) return "gpx";
+        if (/<Trackpoint[\s>]/i.test(head)) return "tcx";
+        const firstLines = head.split(/\r?\n/).slice(0, 3).join("\n");
+        if (firstLines.indexOf(",") >= 0 && /(activity|date|distance|type|time|날짜|거리|종목|운동|시간)/i.test(firstLines)) return "csv";
+        return "";
+      }
+
+      /*
+       * 파일 하나 → { label: "스트라바 CSV" | "가민 CSV" | "GPX" | "TCX" | "JSON", items: [...], error: "" }
+       * error: "" | "unknown" | "broken" | "empty"
+       */
+      function parseWorkoutFile(name, text) {
+        const kind = detectImportKind(name, text);
+        if (!kind) return { label: "파일", items: [], error: "unknown" };
+        if (kind === "json") {
+          let list = null;
+          try {
+            const data = JSON.parse(String(text || ""));
+            list = Array.isArray(data) ? data : (data && Array.isArray(data.items) ? data.items : null);
+          } catch (err) {
+            return { label: "JSON", items: [], error: "broken" };
+          }
+          if (!list) return { label: "JSON", items: [], error: "broken" };
+          const items = list.map(normalizeItem).filter(Boolean);
+          return { label: "JSON", items, error: items.length ? "" : "empty" };
+        }
+        if (kind === "csv") {
+          const parsed = parseCsvWorkouts(text);
+          if (!parsed) return { label: "CSV", items: [], error: "broken" };
+          return { label: parsed.label, items: parsed.items, error: parsed.items.length ? "" : "empty" };
+        }
+        if (kind === "gpx") {
+          const parsed = parseGpxWorkout(text);
+          const items = parsed.items.filter((x) => x && x.date);
+          return { label: "GPX", items, error: items.length ? "" : "empty" };
+        }
+        if (kind === "tcx") {
+          const parsed = parseTcxWorkout(text);
+          const items = parsed.items.filter((x) => x && x.date);
+          return { label: "TCX", items, error: items.length ? "" : "empty" };
+        }
+        return { label: "파일", items: [], error: "unknown" };
+      }
+
+      function importErrorMessage(res) {
+        if (res.error === "unknown") {
+          return "파일을 읽지 못했어요. JSON 백업 파일이나 스트라바·가민 CSV, GPX·TCX 파일인지 확인해 주세요.";
+        }
+        if (res.error === "broken") {
+          return `${res.label} 파일을 읽지 못했어요. 파일이 손상되지 않았는지 확인해 주세요.`;
+        }
+        if (res.error === "empty") {
+          return `${res.label}에서 운동 기록을 찾지 못했어요.`;
+        }
+        return "";
+      }
+
+      /* 브라우저에서 고른 파일 하나를 형식에 맞춰 읽어 지금 기록에 합친다. */
+      function importWorkoutFile(file) {
+        const fileName = String((file && file.name) || "");
         const reader = new FileReader();
         reader.onload = () => {
-          let cleaned = [];
-          try {
-            const data = JSON.parse(String(reader.result || ""));
-            const list = Array.isArray(data) ? data : (data && Array.isArray(data.items) ? data.items : null);
-            if (!list) throw new Error("invalid_backup");
-            cleaned = list.map(normalizeItem).filter(Boolean);
-          } catch (err) {
-            alert("백업 파일을 읽지 못했어요.\n이 기록장에서 내보낸 JSON 파일인지 확인해 주세요.");
+          const res = parseWorkoutFile(fileName, String(reader.result || ""));
+          if (res.error) {
+            alert(importErrorMessage(res));
             return;
           }
-          if (cleaned.length === 0) {
-            alert("백업 파일에서 운동 기록을 찾지 못했어요.");
-            return;
-          }
+          const cleaned = res.items;
           const current = loadAllItems();
           const ok = window.confirm(
-            `백업 파일의 ${cleaned.length}건을 불러옵니다.\n` +
-            `지금 있는 ${current.length}건에 합쳐지고, 같은 기록(id)은 백업 파일 내용으로 바뀝니다.\n\n계속할까요?`
+            `${res.label} 파일에서 ${cleaned.length}건을 불러옵니다.\n` +
+            `지금 있는 ${current.length}건에 합쳐지고, 같은 기록(id)은 불러온 내용으로 바뀝니다.\n\n계속할까요?`
           );
           if (!ok) return;
           const map = new Map(current.map((x) => [x.id, x]));
@@ -1997,9 +2542,9 @@
             state.selectedDate = last;
           }
           render();
-          showToast(`${cleaned.length}건을 불러왔어요 (총 ${merged.length}건)`);
+          showToast(`${res.label}에서 ${cleaned.length}건을 불러왔어요 (총 ${merged.length}건)`);
         };
-        reader.onerror = () => alert("백업 파일을 읽지 못했어요.");
+        reader.onerror = () => alert("파일을 읽지 못했어요.");
         reader.readAsText(file);
       }
 
@@ -3319,7 +3864,7 @@
       });
       document.getElementById("importFile").addEventListener("change", (e) => {
         const file = e.target.files && e.target.files[0];
-        if (file) importBackupFile(file);
+        if (file) importWorkoutFile(file);
         e.target.value = "";
       });
 
