@@ -2025,22 +2025,44 @@
       }
 
       /* ---------------- Calendar ---------------- */
+      function sportCalEmoji(w) {
+        const sp = sportMap[w.sport] || sportMap.other;
+        return sp.emoji || "💪";
+      }
+
+      // 달력 칸에 들어갈 총 전적. 0인 항목은 빼고 띄어쓰기 없이 붙인다. (3승1패 / 2승 / 1승1무1패)
+      function matchRecordShort(matches) {
+        let wins = 0, losses = 0, draws = 0;
+        matches.forEach((m) => {
+          const res = getMatchResult(m);
+          if (res === "win") wins++;
+          else if (res === "loss") losses++;
+          else if (res === "draw") draws++;
+        });
+        if (wins + losses + draws === 0) return "";
+        return [wins ? `${wins}승` : "", draws ? `${draws}무` : "", losses ? `${losses}패` : ""].join("");
+      }
+
       function calEventText(w) {
-        const short = sportShortLabel(w);
-        if (w.status === "plan") return { text: `${short} 예정`, plan: true };
+        const mark = sportCalEmoji(w);
+        if (w.status === "plan") return { text: `${mark} 예정`, plan: true };
         if (w.sport === "running") {
           const km = Number(w.distance) || 0;
-          if (km > 0) return { text: `${short} ${Number(km.toFixed(2))}km`, plan: false };
+          if (km > 0) return { text: `${mark} ${Number(km.toFixed(2))}km`, plan: false };
         }
-        if (w.sport === "tennis" || w.sport === "badminton" || w.sport === "soccer") {
+        if (w.sport === "tennis" || w.sport === "badminton") {
+          const rec = matchRecordShort(getItemMatches(w));
+          if (rec) return { text: `${mark} ${rec}`, plan: false };
+        }
+        if (w.sport === "soccer") {
           const ms = getItemMatches(w);
           if (ms.length) {
             const txt = matchScoreText(ms[0]);
-            if (txt && txt !== "vs") return { text: `${short} ${txt}`, plan: false };
+            if (txt && txt !== "vs") return { text: `${mark} ${txt}`, plan: false };
           }
         }
         const d = durShort(w.duration);
-        return { text: d ? `${short} ${d}` : short, plan: false };
+        return { text: d ? `${mark} ${d}` : mark, plan: false };
       }
 
       function renderCalendar(all) {
