@@ -31,6 +31,8 @@
       --running-soft: rgba(251, 146, 60, 0.16);
       --soccer: #A78BFA;
       --soccer-soft: rgba(167, 139, 250, 0.16);
+      --fitness: #2DD4BF;
+      --fitness-soft: rgba(45, 212, 191, 0.16);
       --other: #FBBF24;
       --other-soft: rgba(251, 191, 36, 0.16);
       --danger: #F87171;
@@ -1213,6 +1215,107 @@
       cursor: pointer;
     }
 
+    .sets-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      margin-bottom: 7px;
+    }
+
+    .set-row {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      background: #0C0E10;
+      border: 1px solid var(--hair-2);
+      border-radius: 9px;
+      padding: 8px;
+      min-width: 0;
+    }
+
+    .set-row-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .set-no {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--fitness);
+      letter-spacing: -0.01em;
+    }
+
+    .set-del-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-3);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 2px 4px;
+      cursor: pointer;
+      line-height: 1;
+    }
+
+    .set-inputs {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 58px 48px;
+      gap: 5px;
+      min-width: 0;
+    }
+
+    .set-ex-inp,
+    .set-num-inp {
+      width: 100%;
+      min-width: 0;
+      border: 1px solid var(--hair);
+      background: #000000;
+      color: var(--text);
+      border-radius: 7px;
+      padding: 7px;
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+      -webkit-appearance: none;
+    }
+
+    .set-num-inp {
+      text-align: center;
+      font-weight: 700;
+    }
+
+    .set-ex-inp:focus,
+    .set-num-inp:focus { border-color: #2E3A32; }
+
+    .same-prev {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-2);
+      cursor: pointer;
+      user-select: none;
+      padding: 1px 0;
+      width: fit-content;
+    }
+
+    .same-prev-chk {
+      width: 14px;
+      height: 14px;
+      margin: 0;
+      accent-color: var(--fitness);
+    }
+
+    .set-empty {
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--text-3);
+      padding: 2px 2px 4px;
+    }
+
     .place-suggest-wrap {
       position: relative;
       min-width: 0;
@@ -1528,7 +1631,7 @@
       <form id="workoutForm">
         <input type="hidden" id="editId" value="" />
 
-        <div class="mode-switch" role="tablist" aria-label="등록 유형">
+        <div class="mode-switch" id="modeSwitch" role="tablist" aria-label="등록 유형">
           <button class="mode-btn active" type="button" data-mode="plan">📅 예정 일정</button>
           <button class="mode-btn" type="button" data-mode="done">✅ 완료한 운동</button>
         </div>
@@ -1588,6 +1691,12 @@
           </div>
         </div>
 
+        <div class="field" id="fitnessSetsField" style="display:none;">
+          <label>헬스 세트 기록 (운동명 · 무게(kg) · 횟수)</label>
+          <div class="sets-list" id="setsList"></div>
+          <button class="add-match-btn" id="addSetBtn" type="button">＋ 세트 추가</button>
+        </div>
+
         <div class="field" id="matchResultField">
           <label>경기 결과 (우리팀 · 점수 : 점수 · 상대팀)</label>
           <div class="matches-list" id="matchesList"></div>
@@ -1634,11 +1743,12 @@
         { id: "tennis", name: "테니스", emoji: "🎾", color: "var(--tennis)", soft: "var(--tennis-soft)" },
         { id: "badminton", name: "배드민턴", emoji: "🏸", color: "var(--badminton)", soft: "var(--badminton-soft)" },
         { id: "running", name: "러닝", emoji: "🏃", color: "var(--running)", soft: "var(--running-soft)" },
+        { id: "fitness", name: "헬스", emoji: "🏋️", color: "var(--fitness)", soft: "var(--fitness-soft)" },
         { id: "soccer", name: "축구", emoji: "⚽", color: "var(--soccer)", soft: "var(--soccer-soft)" },
         { id: "other", name: "기타", emoji: "💪", color: "var(--other)", soft: "var(--other-soft)" }
       ];
 
-      const SPORT_SHORT = { tennis: "테니스", badminton: "배드", running: "러닝", soccer: "축구", other: "기타" };
+      const SPORT_SHORT = { tennis: "테니스", badminton: "배드", running: "러닝", fitness: "헬스", soccer: "축구", other: "기타" };
       const RES_LABEL = { win: "승", loss: "패", draw: "무" };
       const WEEKDAY_KO = ["일", "월", "화", "수", "목", "금", "토"];
 
@@ -1660,6 +1770,7 @@
         formMode: "plan",
         formSport: "tennis",
         formMatches: [],
+        formSets: [],
         manualModePicked: false,
         confirmDeleteId: null,
         view: "calendar",
@@ -1733,6 +1844,15 @@
                 score: String(m.score || "")
               }))
           : [];
+        const sets = Array.isArray(raw.sets)
+          ? raw.sets
+              .filter((s) => s && typeof s === "object")
+              .map((s) => ({
+                exercise: String(s.exercise || ""),
+                weight: s.weight === undefined || s.weight === null ? "" : String(s.weight),
+                reps: s.reps === undefined || s.reps === null ? "" : String(s.reps)
+              }))
+          : [];
         const item = {
           id,
           status: raw.status === "plan" ? "plan" : "done",
@@ -1746,6 +1866,7 @@
           distance: Number(raw.distance) || 0,
           pace: String(raw.pace || ""),
           matches,
+          sets,
           place: String(raw.place || ""),
           intensity: String(raw.intensity || ""),
           memo: String(raw.memo || ""),
@@ -1939,6 +2060,29 @@
         return [];
       }
 
+      function getItemSets(w) {
+        return Array.isArray(w.sets) ? w.sets : [];
+      }
+
+      // 세트 기록을 한 줄로: "벤치프레스 · 4세트" / "벤치프레스 외 1종 · 4세트" / "4세트"
+      function setSummaryText(w) {
+        const sets = getItemSets(w);
+        if (sets.length === 0) return "";
+        const names = [];
+        sets.forEach((s) => {
+          const name = String(s.exercise || "").trim();
+          if (name && names.indexOf(name) === -1) names.push(name);
+        });
+        const countText = `${sets.length}세트`;
+        if (names.length === 0) return countText;
+        if (names.length === 1) return `${names[0]} · ${countText}`;
+        return `${names[0]} 외 ${names.length - 1}종 · ${countText}`;
+      }
+
+      function totalSetCount(items) {
+        return items.reduce((acc, w) => acc + getItemSets(w).length, 0);
+      }
+
       function formatTimeRange(w) {
         if (w.timeFrom && w.timeTo) return `${w.timeFrom}~${w.timeTo}`;
         if (w.timeFrom) return w.timeFrom;
@@ -2013,6 +2157,10 @@
       function calEventText(w) {
         const mark = sportCalEmoji(w);
         if (w.status === "plan") return { text: `${mark} 예정`, plan: true };
+        if (w.sport === "fitness") {
+          const setCount = getItemSets(w).length;
+          if (setCount > 0) return { text: `${mark} ${setCount}세트`, plan: false };
+        }
         if (w.sport === "running") {
           const km = Number(w.distance) || 0;
           if (km > 0) return { text: `${mark} ${Number(km.toFixed(2))}km`, plan: false };
@@ -2153,6 +2301,10 @@
         if (!isPlan && w.sport === "running") {
           const pace = normalizePaceDisplay(w.pace, Number(w.duration), Number(w.distance));
           if (pace) tags.push(`<span class="tag">${escapeHtml(pace)}</span>`);
+        }
+        if (!isPlan && w.sport === "fitness") {
+          const setSum = setSummaryText(w);
+          if (setSum) tags.push(`<span class="tag">${escapeHtml(setSum)}</span>`);
         }
 
         let val = "";
@@ -2339,6 +2491,9 @@
               const winRate = Math.round((wins / totalMatches) * 100);
               detail = `<strong>${rec}</strong> (${winRate}%) · ${formatDuration(mins)}`;
             }
+          } else if (sp.id === "fitness" && cnt > 0) {
+            const setCount = totalSetCount(items);
+            if (setCount > 0) detail = `<strong>${setCount}세트</strong> · ${formatDuration(mins)}`;
           }
           return `
             <button class="sport-card ${isSelected ? "selected" : ""}" type="button" data-sport="${sp.id}" style="--sport-color:${sp.color};--sport-soft:${sp.soft};">
@@ -2391,7 +2546,8 @@
           const q = state.search.trim().toLowerCase();
           filtered = filtered.filter((w) => {
             const matchFields = getItemMatches(w).flatMap((m) => [m.myTeam, m.opponent, m.score]);
-            return [w.memo, w.place, w.score, w.customSport, sportMap[w.sport]?.name, ...matchFields]
+            const setFields = getItemSets(w).map((s) => s.exercise);
+            return [w.memo, w.place, w.score, w.customSport, sportMap[w.sport]?.name, ...matchFields, ...setFields]
               .filter(Boolean)
               .some((v) => String(v).toLowerCase().includes(q));
           });
@@ -2579,15 +2735,21 @@
           </button>
         `).join("");
 
-        sportPicker.querySelectorAll(".sport-opt").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            state.formSport = btn.dataset.sp;
-            updateFormVisibility();
-            renderSportPicker();
-            renderPlaceSuggestions();
-          });
-        });
       }
+
+      sportPicker.addEventListener("click", (e) => {
+        const t = e && e.target;
+        let btn = t && t.dataset && t.dataset.sp ? t : null;
+        if (!btn && t && typeof t.closest === "function") btn = t.closest("[data-sp]");
+        if (!btn) return;
+        state.formSport = btn.dataset.sp;
+        if (state.formSport === "fitness" && state.formSets.length === 0) {
+          state.formSets = [emptySetRow()];
+        }
+        updateFormVisibility();
+        renderSportPicker();
+        renderPlaceSuggestions();
+      });
 
       function setModeUI(mode) {
         state.formMode = mode;
@@ -2601,6 +2763,7 @@
         const isPlan = state.formMode === "plan";
         const isRun = state.formSport === "running";
         const isMatchSport = state.formSport === "tennis" || state.formSport === "badminton" || state.formSport === "soccer";
+        const isFitness = state.formSport === "fitness";
         const isOther = state.formSport === "other";
 
         document.getElementById("timeRangeField").style.display = "grid";
@@ -2608,8 +2771,10 @@
         document.getElementById("quickMinsRow").style.display = isPlan ? "none" : "flex";
         document.getElementById("runningRow").style.display = (!isPlan && isRun) ? "grid" : "none";
         document.getElementById("matchResultField").style.display = (!isPlan && isMatchSport) ? "block" : "none";
+        document.getElementById("fitnessSetsField").style.display = (!isPlan && isFitness) ? "block" : "none";
         document.getElementById("customSportField").style.display = isOther ? "block" : "none";
         document.getElementById("saveBtn").textContent = isPlan ? "운동 일정 저장하기" : "운동 기록 저장하기";
+        renderSetsUI();
         updatePaceHint();
       }
 
@@ -2697,6 +2862,159 @@
             state.formMatches.splice(idx, 1);
             renderMatchesUI();
           });
+        });
+      }
+
+      /* ---------------- 헬스 세트 기록 ---------------- */
+      function emptySetRow() {
+        return { exercise: "", weight: "", reps: "", sameAsPrev: false };
+      }
+
+      function setText(v) {
+        return String(v === undefined || v === null ? "" : v);
+      }
+
+      function ensureFormSets() {
+        if (!Array.isArray(state.formSets)) state.formSets = [];
+        // 첫 세트 위에는 '위와 동일'이 가리킬 세트가 없다.
+        if (state.formSets.length > 0) state.formSets[0].sameAsPrev = false;
+      }
+
+      function renderSetsUI() {
+        const listEl = document.getElementById("setsList");
+        if (!listEl) return;
+        ensureFormSets();
+        if (state.formSets.length === 0) {
+          listEl.innerHTML = `<div class="set-empty">아직 적은 세트가 없어요. 아래 ＋ 세트 추가로 한 세트씩 적어 보세요.</div>`;
+          return;
+        }
+        listEl.innerHTML = state.formSets.map((s, idx) => {
+          const sameHtml = idx > 0
+            ? `
+            <label class="same-prev">
+              <input class="same-prev-chk" type="checkbox" data-same-idx="${idx}"${s.sameAsPrev ? " checked" : ""} />
+              <span>위와 동일</span>
+            </label>`
+            : "";
+          return `
+            <div class="set-row" data-sidx="${idx}">
+              <div class="set-row-head">
+                <span class="set-no">${idx + 1}세트</span>
+                <button class="set-del-btn" type="button" data-sdel="${idx}" aria-label="${idx + 1}세트 삭제">✕</button>
+              </div>
+              <div class="set-inputs">
+                <input class="set-ex-inp" type="text" placeholder="운동명" maxlength="24" value="${escapeHtml(s.exercise)}" data-sex-idx="${idx}" aria-label="${idx + 1}세트 운동명" />
+                <input class="set-num-inp" type="text" inputmode="decimal" placeholder="kg" maxlength="6" value="${escapeHtml(setText(s.weight))}" data-swt-idx="${idx}" aria-label="${idx + 1}세트 무게" />
+                <input class="set-num-inp" type="text" inputmode="numeric" placeholder="회" maxlength="4" value="${escapeHtml(setText(s.reps))}" data-srp-idx="${idx}" aria-label="${idx + 1}세트 횟수" />
+              </div>
+              ${sameHtml}
+            </div>
+          `;
+        }).join("");
+      }
+
+      // 다시 그리지 않고 그 세트의 입력칸 값만 맞춘다. (치는 중인 칸의 포커스를 잃지 않게)
+      function syncSetInputs(idx) {
+        const listEl = document.getElementById("setsList");
+        const s = state.formSets[idx];
+        if (!listEl || !s || typeof listEl.querySelector !== "function") return;
+        [["data-sex-idx", setText(s.exercise)], ["data-swt-idx", setText(s.weight)], ["data-srp-idx", setText(s.reps)]].forEach((pair) => {
+          const el = listEl.querySelector(`[${pair[0]}="${idx}"]`);
+          if (el && el.value !== undefined && String(el.value) !== pair[1]) el.value = pair[1];
+        });
+      }
+
+      // '위와 동일'을 켜 둔 세트는 바로 위 세트 값을 따라간다. 위 세트를 고치면 연달아 함께 바뀐다.
+      function syncFollowingSets(fromIdx) {
+        for (let j = Math.max(1, fromIdx + 1); j < state.formSets.length; j += 1) {
+          const s = state.formSets[j];
+          const prev = state.formSets[j - 1];
+          if (!s || !prev || !s.sameAsPrev) continue;
+          s.exercise = setText(prev.exercise);
+          s.weight = setText(prev.weight);
+          s.reps = setText(prev.reps);
+          syncSetInputs(j);
+        }
+      }
+
+      function applySameAsPrev(idx) {
+        const s = state.formSets[idx];
+        if (!s) return;
+        const prev = idx > 0 ? state.formSets[idx - 1] : null;
+        if (!s.sameAsPrev || !prev) {
+          s.sameAsPrev = false;
+          return;
+        }
+        s.exercise = setText(prev.exercise);
+        s.weight = setText(prev.weight);
+        s.reps = setText(prev.reps);
+        syncSetInputs(idx);
+        syncFollowingSets(idx);
+      }
+
+      function addSetRow() {
+        ensureFormSets();
+        state.formSets.push(emptySetRow());
+        renderSetsUI();
+        const listEl = document.getElementById("setsList");
+        const lastRow = listEl && listEl.lastElementChild;
+        if (lastRow && typeof lastRow.scrollIntoView === "function") {
+          lastRow.scrollIntoView({ block: "nearest" });
+        }
+      }
+
+      function deleteSetRow(idx) {
+        if (!state.formSets[idx]) return;
+        state.formSets.splice(idx, 1);
+        renderSetsUI();
+      }
+
+      const setsListEl = document.getElementById("setsList");
+      if (setsListEl) {
+        setsListEl.addEventListener("input", (e) => {
+          const t = e && e.target;
+          const ds = (t && t.dataset) || {};
+          let idx = -1;
+          let field = "";
+          if (ds.sexIdx !== undefined) {
+            idx = Number(ds.sexIdx);
+            field = "exercise";
+          } else if (ds.swtIdx !== undefined) {
+            idx = Number(ds.swtIdx);
+            field = "weight";
+          } else if (ds.srpIdx !== undefined) {
+            idx = Number(ds.srpIdx);
+            field = "reps";
+          }
+          const row = state.formSets[idx];
+          if (idx < 0 || !row) return;
+          row[field] = setText(t.value);
+          // 직접 고친 세트는 더 이상 위 세트와 같지 않다. 적은 값은 그대로 둔다.
+          if (row.sameAsPrev) {
+            row.sameAsPrev = false;
+            if (typeof setsListEl.querySelector === "function") {
+              const chk = setsListEl.querySelector(`[data-same-idx="${idx}"]`);
+              if (chk && chk.checked !== undefined) chk.checked = false;
+            }
+          }
+          syncFollowingSets(idx);
+        });
+
+        setsListEl.addEventListener("change", (e) => {
+          const t = e && e.target;
+          const ds = (t && t.dataset) || {};
+          if (ds.sameIdx === undefined) return;
+          const idx = Number(ds.sameIdx);
+          if (!state.formSets[idx]) return;
+          state.formSets[idx].sameAsPrev = !!(t.checked);
+          applySameAsPrev(idx);
+        });
+
+        setsListEl.addEventListener("click", (e) => {
+          const t = e && e.target;
+          let btn = t && t.dataset && t.dataset.sdel !== undefined ? t : null;
+          if (!btn && t && typeof t.closest === "function") btn = t.closest("[data-sdel]");
+          if (btn) deleteSetRow(Number(btn.dataset.sdel));
         });
       }
 
@@ -2801,6 +3119,7 @@
         document.getElementById("placeInput").value = "";
         document.getElementById("memoInput").value = "";
         state.formMatches = [{ myTeam: "", myScore: "", oppScore: "", opponent: "", result: "" }];
+        state.formSets = [emptySetRow()];
         renderMatchesUI();
         setModeUI(defaultMode);
         renderSportPicker();
@@ -2833,6 +3152,13 @@
           score: m.score || ""
         }));
         state.formMatches = existingMatches.length > 0 ? existingMatches : [{ myTeam: "", myScore: "", oppScore: "", opponent: "", result: "" }];
+        state.formSets = getItemSets(w).map((s) => ({
+          exercise: setText(s.exercise),
+          weight: setText(s.weight),
+          reps: setText(s.reps),
+          sameAsPrev: false
+        }));
+        if (state.formSets.length === 0) state.formSets = [emptySetRow()];
         renderMatchesUI();
         setModeUI(convertToDone ? "done" : (w.status === "plan" ? "plan" : "done"));
         if (convertToDone) syncDurationFromTimeRange();
@@ -2850,12 +3176,17 @@
         if (e.target === sheetBackdrop) sheetBackdrop.classList.remove("open");
       });
 
-      document.querySelectorAll(".mode-btn").forEach((btn) => {
-        btn.addEventListener("click", () => {
+      const modeSwitchEl = document.getElementById("modeSwitch");
+      if (modeSwitchEl) {
+        modeSwitchEl.addEventListener("click", (e) => {
+          const t = e && e.target;
+          let btn = t && t.dataset && t.dataset.mode ? t : null;
+          if (!btn && t && typeof t.closest === "function") btn = t.closest("[data-mode]");
+          if (!btn) return;
           state.manualModePicked = true;
           setModeUI(btn.dataset.mode);
         });
-      });
+      }
 
       document.getElementById("dateInput").addEventListener("change", (e) => {
         if (!document.getElementById("editId").value && !state.manualModePicked && e.target.value) {
@@ -2887,6 +3218,8 @@
         renderMatchesUI();
       });
 
+      document.getElementById("addSetBtn").addEventListener("click", addSetRow);
+
       document.getElementById("workoutForm").addEventListener("submit", async (e) => {
         e.preventDefault();
         const existingId = document.getElementById("editId").value;
@@ -2904,6 +3237,7 @@
         const isPlan = state.formMode === "plan";
         const isRun = state.formSport === "running";
         const isMatchSport = state.formSport === "tennis" || state.formSport === "badminton" || state.formSport === "soccer";
+        const isFitness = state.formSport === "fitness";
         const dateVal = document.getElementById("dateInput").value;
         const tFrom = document.getElementById("timeFromInput").value;
         const tTo = document.getElementById("timeToInput").value;
@@ -2919,6 +3253,15 @@
               }))
               .filter((m) => m.myTeam || m.myScore || m.oppScore || m.opponent || m.result || m.score)
           : [];
+        const cleanedSets = (!isPlan && isFitness)
+          ? state.formSets
+              .map((s) => ({
+                exercise: setText(s.exercise).trim(),
+                weight: setText(s.weight).trim(),
+                reps: setText(s.reps).trim()
+              }))
+              .filter((s) => s.exercise || s.weight || s.reps)
+          : [];
         const item = {
           id,
           status: isPlan ? "plan" : "done",
@@ -2932,6 +3275,7 @@
           distance: (!isPlan && isRun) ? (Number(document.getElementById("distanceInput").value) || 0) : 0,
           pace: (!isPlan && isRun) ? document.getElementById("paceInput").value.trim() : "",
           matches: cleanedMatches,
+          sets: cleanedSets,
           place: document.getElementById("placeInput").value.trim(),
           intensity: isPlan ? "" : prevIntensity,
           memo: document.getElementById("memoInput").value.trim(),
