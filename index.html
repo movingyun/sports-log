@@ -2934,6 +2934,8 @@
           `${dParts[1]}월 ${dParts[2]}일 (${wd})${isToday ? " · 오늘" : ""} · ${selItems.length}건`;
 
         const dayItemsEl = document.getElementById("dayItems");
+        // 목록을 다시 그릴 때는 행이 모두 닫힌 상태로 시작한다.
+        state.swipeOpenId = null;
         if (selItems.length === 0) {
           dayItemsEl.innerHTML = `<div class="day-empty">이 날 등록된 운동 일정이나 기록이 없어요.</div>`;
         } else {
