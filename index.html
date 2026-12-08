@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>운동 기록장</title>
   <meta name="description" content="테니스·배드민턴·러닝·축구 기록을 한 곳에 모으는 운동 기록장. 기록은 이 브라우저에만 저장됩니다." />
+
+  <!-- 홈 화면에 추가(PWA): 주소창 없는 전체 화면 앱으로 열린다 -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="apple-mobile-web-app-title" content="운동 기록장" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
   <meta name="theme-color" content="#000000" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23000000'/%3E%3Ctext x='50' y='68' font-size='56' text-anchor='middle'%3E%F0%9F%8F%8B%EF%B8%8F%3C/text%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
@@ -3318,6 +3326,14 @@
       loadWorkouts();
       render();
     })();
+  </script>
+  <script>
+    // 홈 화면 앱(PWA): 온라인이면 항상 최신 화면을, 오프라인이면 캐시된 화면을 연다.
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
   </script>
 </body>
 </html>
