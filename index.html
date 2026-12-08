@@ -1095,29 +1095,6 @@
       cursor: pointer;
     }
 
-    .intensity-row {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 6px;
-    }
-
-    .intensity-opt {
-      border: 1px solid var(--hair-2);
-      background: #0B0D0F;
-      color: var(--text-2);
-      border-radius: 8px;
-      padding: 8px 4px;
-      font-size: 12.5px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .intensity-opt.active {
-      background: var(--accent-soft);
-      color: var(--accent);
-      border-color: rgba(22, 196, 78, 0.5);
-    }
-
     .save-btn {
       width: 100%;
       border: 0;
@@ -1626,15 +1603,6 @@
           </div>
         </div>
 
-        <div class="field" id="intensityField">
-          <label>강도 / 컨디션</label>
-          <div class="intensity-row" id="intensityRow">
-            <button class="intensity-opt" type="button" data-val="가볍게">가볍게</button>
-            <button class="intensity-opt active" type="button" data-val="적당히">적당히</button>
-            <button class="intensity-opt" type="button" data-val="빡세게">빡세게</button>
-          </div>
-        </div>
-
         <button class="save-btn" id="saveBtn" type="submit">저장하기</button>
       </form>
     </div>
@@ -1691,7 +1659,6 @@
         search: "",
         formMode: "plan",
         formSport: "tennis",
-        formIntensity: "적당히",
         formMatches: [],
         manualModePicked: false,
         confirmDeleteId: null,
@@ -2182,7 +2149,6 @@
         const tags = [];
 
         if (isPlan) tags.push(`<span class="tag plan">예정</span>`);
-        if (!isPlan && w.intensity) tags.push(`<span class="tag">${escapeHtml(w.intensity)}</span>`);
         if (!isPlan) tags.push(matchTagList(w));
         if (!isPlan && w.sport === "running") {
           const pace = normalizePaceDisplay(w.pace, Number(w.duration), Number(w.distance));
@@ -2640,7 +2606,6 @@
         document.getElementById("timeRangeField").style.display = "grid";
         document.getElementById("durationField").style.display = isPlan ? "none" : "block";
         document.getElementById("quickMinsRow").style.display = isPlan ? "none" : "flex";
-        document.getElementById("intensityField").style.display = isPlan ? "none" : "block";
         document.getElementById("runningRow").style.display = (!isPlan && isRun) ? "grid" : "none";
         document.getElementById("matchResultField").style.display = (!isPlan && isMatchSport) ? "block" : "none";
         document.getElementById("customSportField").style.display = isOther ? "block" : "none";
@@ -2669,13 +2634,6 @@
           document.getElementById("durationInput").value = String(diff);
           updatePaceHint();
         }
-      }
-
-      function setIntensityUI(val) {
-        state.formIntensity = val || "적당히";
-        document.querySelectorAll(".intensity-opt").forEach((b) => {
-          b.classList.toggle("active", b.dataset.val === state.formIntensity);
-        });
       }
 
       function renderMatchesUI() {
@@ -2844,7 +2802,6 @@
         document.getElementById("memoInput").value = "";
         state.formMatches = [{ myTeam: "", myScore: "", oppScore: "", opponent: "", result: "" }];
         renderMatchesUI();
-        setIntensityUI("적당히");
         setModeUI(defaultMode);
         renderSportPicker();
         renderPlaceSuggestions();
@@ -2877,7 +2834,6 @@
         }));
         state.formMatches = existingMatches.length > 0 ? existingMatches : [{ myTeam: "", myScore: "", oppScore: "", opponent: "", result: "" }];
         renderMatchesUI();
-        setIntensityUI(w.intensity || "적당히");
         setModeUI(convertToDone ? "done" : (w.status === "plan" ? "plan" : "done"));
         if (convertToDone) syncDurationFromTimeRange();
         renderSportPicker();
@@ -2931,18 +2887,18 @@
         renderMatchesUI();
       });
 
-      document.querySelectorAll(".intensity-opt").forEach((btn) => {
-        btn.addEventListener("click", () => setIntensityUI(btn.dataset.val));
-      });
-
       document.getElementById("workoutForm").addEventListener("submit", async (e) => {
         e.preventDefault();
         const existingId = document.getElementById("editId").value;
         const id = existingId || `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         let createdAt = Date.now();
+        let prevIntensity = "";
         if (existingId) {
           const old = loadAllItems().find((x) => x.id === existingId);
-          if (old && old.createdAt) createdAt = old.createdAt;
+          if (old) {
+            if (old.createdAt) createdAt = old.createdAt;
+            prevIntensity = old.intensity || "";
+          }
         }
 
         const isPlan = state.formMode === "plan";
@@ -2977,7 +2933,7 @@
           pace: (!isPlan && isRun) ? document.getElementById("paceInput").value.trim() : "",
           matches: cleanedMatches,
           place: document.getElementById("placeInput").value.trim(),
-          intensity: isPlan ? "" : state.formIntensity,
+          intensity: isPlan ? "" : prevIntensity,
           memo: document.getElementById("memoInput").value.trim(),
           createdAt
         };
