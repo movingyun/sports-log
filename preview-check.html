@@ -10,9 +10,8 @@
 </style>
 </head>
 <body>
-  <iframe src="index.html" title="sports-log preview"></iframe>
   <script>
-    if (location.hash.indexOf("seed") >= 0) {
+    if (location.hash.indexOf("seed") >= 0 || location.search.indexOf("seed") >= 0) {
       var now = Date.now();
       var items = [
         { id: "s1", status: "done", sport: "running", date: "2026-12-01", timeFrom: "06:30", timeTo: "07:15", time: "06:30~07:15", duration: 45, distance: 8.2, pace: "5'29\"", matches: [], place: "한강공원", intensity: "적당히", memo: "아침 러닝. 마지막 1km는 빌드업.", createdAt: now - 900000 },
@@ -28,6 +27,10 @@
       ];
       localStorage.setItem("sportsLog.workouts.v1", JSON.stringify(items));
     }
+    var f = document.createElement("iframe");
+    f.title = "sports-log preview";
+    f.src = "index.html?t=" + Date.now();
+    document.body.appendChild(f);
   </script>
 </body>
 </html>
