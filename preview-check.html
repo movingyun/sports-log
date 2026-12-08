@@ -1,0 +1,11 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>clear</title></head>
+<body style="background:#111;color:#eee;font-family:sans-serif;padding:20px">
+<p id="r">clearing…</p>
+<script>
+  try {
+    localStorage.removeItem("sportsLog.workouts.v1");
+    localStorage.removeItem("sportsLog.workouts.v1.probe");
+    document.getElementById("r").textContent = "cleared: " + (localStorage.getItem("sportsLog.workouts.v1") === null);
+  } catch (e) { document.getElementById("r").textContent = "error: " + e.message; }
+</script>
+</body></html>
