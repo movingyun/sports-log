@@ -451,11 +451,12 @@
       padding: 0 16px 6px;
     }
 
-    /* 선택일 행: 왼쪽으로 밀면 오른쪽에 [삭제]가 나온다 */
+    /* 선택일 행: 왼쪽으로 밀면 검은 바탕 위에 원형 휴지통 삭제 버튼이 나온다 */
     .swipe-wrap {
       position: relative;
       overflow: hidden;
       margin: 0 -16px;
+      background: #000;
     }
 
     .swipe-wrap:first-child .entry { border-top: 0; }
@@ -474,25 +475,36 @@
 
     .swipe-del {
       position: absolute;
-      top: 0;
-      bottom: 0;
-      right: 0;
-      width: 84px;
+      top: 50%;
+      right: 13px;
+      width: 40px;
+      height: 40px;
+      padding: 0;
       display: flex;
       align-items: center;
       justify-content: center;
       border: 0;
-      border-radius: 0;
-      background: var(--danger);
-      color: #1A0707;
+      border-radius: 50%;
+      background: #EF4444;
+      color: #FFFFFF;
       font-family: inherit;
-      font-size: 13px;
-      font-weight: 800;
-      letter-spacing: -0.02em;
       cursor: pointer;
+      transform: translateY(-50%);
+      box-shadow: 0 2px 10px rgba(239, 68, 68, 0.35);
+      transition: background 0.14s ease, box-shadow 0.14s ease;
     }
 
-    .swipe-del:active { background: #E45B5B; }
+    .swipe-del svg {
+      width: 18px;
+      height: 18px;
+      display: block;
+      pointer-events: none;
+    }
+
+    .swipe-del:active {
+      background: #DC2626;
+      box-shadow: 0 1px 6px rgba(239, 68, 68, 0.45);
+    }
 
     .day-empty {
       padding: 20px 0 26px;
@@ -975,6 +987,13 @@
 
     .add-fab:active { transform: scale(0.96); }
 
+    /* 시트가 열려 있는 동안 뒤쪽 페이지(달력)는 스크롤되지 않게 잠근다 */
+    html.sheet-open,
+    body.sheet-open {
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
     /* ---------------- Sheets ---------------- */
     .sheet-backdrop {
       position: fixed;
@@ -984,6 +1003,8 @@
       align-items: flex-end;
       justify-content: center;
       z-index: 60;
+      touch-action: none;
+      overscroll-behavior: none;
     }
 
     .sheet-backdrop.open { display: flex; }
@@ -994,6 +1015,9 @@
       max-height: 92dvh;
       overflow-y: auto;
       overflow-x: hidden;
+      overscroll-behavior: contain;
+      touch-action: pan-y;
+      -webkit-overflow-scrolling: touch;
       background: var(--panel);
       border-top: 1px solid #262B2F;
       border-radius: 20px 20px 0 0;
@@ -1183,21 +1207,28 @@
       margin-top: 0;
     }
 
+    /* 삭제 버튼: 스와이프 휴지통과 같은 선명한 레드(#EF4444) · 흰색 글자 */
     .save-btn.danger {
-      background: transparent;
-      color: var(--danger);
-      box-shadow: inset 0 0 0 1.5px var(--danger);
+      background: #EF4444;
+      color: #FFFFFF;
+      box-shadow: 0 2px 10px rgba(239, 68, 68, 0.35);
     }
 
-    .save-btn.danger:active { background: var(--danger-soft); }
+    .save-btn.danger:active {
+      background: #DC2626;
+      box-shadow: 0 1px 6px rgba(239, 68, 68, 0.45);
+    }
 
     .save-btn.danger.solid {
-      background: var(--danger);
-      color: #1A0707;
-      box-shadow: none;
+      background: #EF4444;
+      color: #FFFFFF;
+      box-shadow: 0 2px 10px rgba(239, 68, 68, 0.35);
     }
 
-    .save-btn.danger.solid:active { background: #E45B5B; }
+    .save-btn.danger.solid:active {
+      background: #DC2626;
+      box-shadow: 0 1px 6px rgba(239, 68, 68, 0.45);
+    }
 
     .save-btn.ghost {
       background: transparent;
@@ -3017,7 +3048,7 @@
         if (!swipeable) return row;
         return `
           <div class="swipe-wrap" data-swipe-id="${escapeHtml(w.id)}">
-            <button class="swipe-del" type="button" data-swipe-delete="${escapeHtml(w.id)}" aria-label="삭제">삭제</button>
+            <button class="swipe-del" type="button" data-swipe-delete="${escapeHtml(w.id)}" aria-label="삭제" title="삭제"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /></svg></button>
             ${row}
           </div>
         `;
@@ -3390,8 +3421,8 @@
         }
       }
 
-      // 선택일 행: 왼쪽으로 밀면 [삭제]가 나오고, 오른쪽으로 밀면 원복된다.
-      const SWIPE_DEL_W = 84;
+      // 선택일 행: 왼쪽으로 밀면 원형 휴지통 삭제 버튼이 나오고, 오른쪽으로 밀면 원복된다.
+      const SWIPE_DEL_W = 70;
       const SWIPE_OPEN_MIN = 40;
 
       function bindDaySwipe() {
@@ -3548,16 +3579,126 @@
         render();
       });
 
+      /* ---------------- Sheet helpers: 배경 스크롤 잠금 · 당겨서 닫기 ---------------- */
+      let pageScrollLockY = 0;
+
+      function anySheetOpen() {
+        return !!document.querySelector(".sheet-backdrop.open");
+      }
+
+      function lockPageScroll() {
+        if (document.body.classList.contains("sheet-open")) return;
+        pageScrollLockY = window.scrollY || window.pageYOffset || 0;
+        document.documentElement.classList.add("sheet-open");
+        document.body.classList.add("sheet-open");
+      }
+
+      function unlockPageScroll() {
+        if (!document.body.classList.contains("sheet-open")) return;
+        document.body.classList.remove("sheet-open");
+        document.documentElement.classList.remove("sheet-open");
+        window.scrollTo(0, pageScrollLockY);
+      }
+
+      function openSheetModal(backdrop) {
+        backdrop.classList.add("open");
+        lockPageScroll();
+      }
+
+      function closeSheetModal(backdrop) {
+        backdrop.classList.remove("open");
+        if (!anySheetOpen()) unlockPageScroll();
+      }
+
+      // 시트 본문이 맨 위일 때 아래로 당기면 시트가 따라 내려오고, 70px 넘게 당기면 닫힌다.
+      const SHEET_PULL_CLOSE = 70;
+
+      function bindSheetPull(sheetEl, backdrop) {
+        let startY = 0, dy = 0, tracking = false, dragging = false;
+
+        const settle = () => {
+          sheetEl.style.transition = "transform 0.22s ease";
+          sheetEl.style.transform = "";
+          window.setTimeout(() => { sheetEl.style.transition = ""; }, 240);
+          tracking = false;
+          dragging = false;
+          dy = 0;
+        };
+
+        sheetEl.addEventListener("touchstart", (e) => {
+          if (e.touches.length !== 1) return;
+          const target = e.target;
+          // 입력칸을 만지는 중에는 당겨서 닫기가 끼어들지 않는다.
+          if (target && target.closest && target.closest("input, textarea, select, option")) return;
+          if (sheetEl.scrollTop > 0) return;
+          tracking = true;
+          dragging = false;
+          dy = 0;
+          startY = e.touches[0].clientY;
+          sheetEl.style.transition = "none";
+        }, { passive: true });
+
+        sheetEl.addEventListener("touchmove", (e) => {
+          if (!tracking || e.touches.length !== 1) return;
+          dy = e.touches[0].clientY - startY;
+          if (dy <= 0) {
+            if (dragging) {
+              sheetEl.style.transform = "";
+              dragging = false;
+            }
+            return;
+          }
+          // 본문이 맨 위가 아니면 평소처럼 안쪽을 스크롤한다.
+          if (sheetEl.scrollTop > 0) {
+            if (dragging) { sheetEl.style.transform = ""; dragging = false; }
+            tracking = false;
+            return;
+          }
+          dragging = true;
+          if (e.cancelable) e.preventDefault();
+          sheetEl.style.transform = `translate3d(0, ${Math.min(dy * 0.6, 140)}px, 0)`;
+        }, { passive: false });
+
+        sheetEl.addEventListener("touchend", () => {
+          if (!tracking) return;
+          const shouldClose = dragging && dy >= SHEET_PULL_CLOSE;
+          settle();
+          if (shouldClose) {
+            state.confirmSheetDelete = false;
+            closeSheetModal(backdrop);
+          }
+        });
+
+        sheetEl.addEventListener("touchcancel", () => {
+          if (tracking) settle();
+        });
+      }
+
+      function bindAllSheetPulls() {
+        document.querySelectorAll(".sheet-backdrop").forEach((backdrop) => {
+          const sheetEl = backdrop.querySelector(".sheet");
+          if (sheetEl) bindSheetPull(sheetEl, backdrop);
+        });
+      }
+
+      // 시트 바깥(어두운 배경)에서 시작한 스크롤은 막아 뒤쪽 페이지가 움직이지 않게 한다.
+      document.addEventListener("touchmove", (e) => {
+        if (!anySheetOpen()) return;
+        const target = e.target;
+        if (target && target.closest && target.closest(".sheet")) return;
+        if (e.cancelable) e.preventDefault();
+      }, { passive: false });
+
       /* ---------------- Backup sheet ---------------- */
       const backupBackdrop = document.getElementById("backupBackdrop");
       function openBackupSheet() {
-        backupBackdrop.classList.add("open");
+        openSheetModal(backupBackdrop);
       }
       document.getElementById("headerBackupBtn").addEventListener("click", openBackupSheet);
       document.getElementById("navBackupBtn").addEventListener("click", openBackupSheet);
-      document.getElementById("closeBackupBtn").addEventListener("click", () => backupBackdrop.classList.remove("open"));
+      document.getElementById("closeBackupBtn").addEventListener("click", () => closeSheetModal(backupBackdrop));
       backupBackdrop.addEventListener("click", (e) => {
-        if (e.target === backupBackdrop) backupBackdrop.classList.remove("open");
+        if (e.target === backupBackdrop) closeSheetModal(backupBackdrop);
       });
 
       /* ---------------- Workout sheet ---------------- */
@@ -3975,7 +4116,7 @@
         setModeUI(defaultMode);
         renderSportPicker();
         renderPlaceSuggestions();
-        sheetBackdrop.classList.add("open");
+        openSheetModal(sheetBackdrop);
       }
 
       function openEditSheet(id, convertToDone = false) {
@@ -4016,7 +4157,7 @@
         if (convertToDone) syncDurationFromTimeRange();
         renderSportPicker();
         renderPlaceSuggestions();
-        sheetBackdrop.classList.add("open");
+        openSheetModal(sheetBackdrop);
       }
 
       document.getElementById("openAddBtn").addEventListener("click", () => {
@@ -4025,12 +4166,12 @@
       });
       document.getElementById("closeSheetBtn").addEventListener("click", () => {
         state.confirmSheetDelete = false;
-        sheetBackdrop.classList.remove("open");
+        closeSheetModal(sheetBackdrop);
       });
       sheetBackdrop.addEventListener("click", (e) => {
         if (e.target === sheetBackdrop) {
           state.confirmSheetDelete = false;
-          sheetBackdrop.classList.remove("open");
+          closeSheetModal(sheetBackdrop);
         }
       });
 
@@ -4052,7 +4193,7 @@
           state.confirmSheetDelete = false;
           state.confirmDeleteId = null;
           document.getElementById("editId").value = "";
-          sheetBackdrop.classList.remove("open");
+          closeSheetModal(sheetBackdrop);
           render();
           showToast("삭제했어요");
         } catch (err) {
@@ -4178,7 +4319,7 @@
             state.calYear = ny;
             state.calMonth = nm - 1;
           }
-          sheetBackdrop.classList.remove("open");
+          closeSheetModal(sheetBackdrop);
           state.syncError = "";
           render();
           showToast(isPlan ? "일정을 저장했어요" : "기록을 저장했어요");
@@ -4207,6 +4348,7 @@
 
       bindCalendarSwipe();
       bindDaySwipe();
+      bindAllSheetPulls();
       checkStorage();
       loadWorkouts();
       render();
