@@ -845,11 +845,15 @@
 
     .sport-card-meta {
       font-size: 11px;
+      line-height: 1.45;
       color: var(--text-3);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
       letter-spacing: -0.02em;
+      white-space: normal;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      word-break: keep-all;
     }
 
     .sport-card-meta strong {
