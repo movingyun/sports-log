@@ -1500,13 +1500,15 @@
     return "vs";
   }
 
+  function matchTagHtml(m) {
+    const res = getMatchResult(m);
+    const teams = [m.myTeam, m.opponent].filter(Boolean).join(" vs ");
+    const label = `${escapeHtml(matchScoreText(m))}${res ? " " + RES_LABEL[res] : ""}`;
+    return `<span class="tag ${res || "draw"}"${teams ? ` title="${escapeHtml(teams)}"` : ""}>${label}</span>`;
+  }
+
   function matchTagList(w) {
-    return getItemMatches(w).map((m) => {
-      const res = getMatchResult(m);
-      const teams = [m.myTeam, m.opponent].filter(Boolean).join(" vs ");
-      const label = `${escapeHtml(matchScoreText(m))}${res ? " " + RES_LABEL[res] : ""}`;
-      return `<span class="tag ${res || "draw"}"${teams ? ` title="${escapeHtml(teams)}"` : ""}>${label}</span>`;
-    }).join("");
+    return getItemMatches(w).map(matchTagHtml).join("");
   }
 
   function escapeHtml(str) {
@@ -1591,7 +1593,7 @@
   function renderCalendar(all) {
     const y = state.calYear;
     const m = state.calMonth;
-    document.getElementById("calMonthTitle").textContent = `${String(y).slice(2)}년 ${m + 1}월`;
+    document.getElementById("calMonthTitle").textContent = `${y}년 ${m + 1}월`;
     const rangeEl = document.getElementById("monthRangeText");
     if (rangeEl) {
       const lastDay = new Date(y, m + 1, 0).getDate();
@@ -1687,7 +1689,7 @@
     const isToday = state.selectedDate === today;
     const wd = WEEKDAY_KO[new Date(dParts[0], dParts[1] - 1, dParts[2]).getDay()];
     document.getElementById("dayAgendaTitle").textContent =
-      `${dParts[1]}월 ${dParts[2]}일 (${wd})${isToday ? " · 오늘" : ""} · ${selItems.length}건`;
+      `${dParts[1]}월 ${dParts[2]}일 ${wd}요일`;
 
     const dayItemsEl = document.getElementById("dayItems");
     // 목록을 다시 그릴 때는 행이 모두 닫힌 상태로 시작한다.
@@ -1708,7 +1710,12 @@
     const tags = [];
 
     if (isPlan) tags.push(`<span class="tag plan">예정</span>`);
-    if (!isPlan) tags.push(matchTagList(w));
+    if (!isPlan) {
+      // 여러 경기는 한 줄 전적으로, 한 경기면 그 스코어로 요약한다.
+      const ms = getItemMatches(w);
+      if (ms.length === 1) tags.push(matchTagHtml(ms[0]));
+      else if (ms.length > 1) tags.push(`<span class="tag win">${escapeHtml(matchRecordShort(ms))}</span>`);
+    }
     if (!isPlan && w.sport === "running") {
       const pace = normalizePaceDisplay(w.pace, Number(w.duration), Number(w.distance));
       if (pace) tags.push(`<span class="tag">${escapeHtml(pace)}</span>`);
@@ -1727,17 +1734,23 @@
       if (p.equip.length) tags.push(`<span class="tag">${escapeHtml(p.equip.join(" · "))}</span>`);
       if (p.focus.length) tags.push(`<span class="tag">${escapeHtml(p.focus.join(" · "))}</span>`);
     }
+    // 완료한 운동은 오른쪽에 상태(완료)를 두고, 시간대는 왼쪽 요약 줄로 옮긴다.
+    if (!isPlan && tRange) tags.push(`<span class="tag">${escapeHtml(tRange)}</span>`);
+    const tagsHtml = tags.length
+      ? `<div class="entry-tags">${tags.join(`<span class="tag-sep">·</span>`)}</div>`
+      : "";
 
     let val = "";
     let sub = "";
     if (isPlan) {
       val = tRange || "시간 미정";
+      sub = "";
     } else if (w.sport === "running" && Number(w.distance) > 0) {
       val = `${Number(Number(w.distance).toFixed(2))}km`;
-      sub = formatDuration(Number(w.duration) || 0);
+      sub = `<span class="entry-status">완료</span>`;
     } else {
       val = formatDuration(Number(w.duration) || 0);
-      sub = tRange;
+      sub = `<span class="entry-status">완료</span>`;
     }
 
     const memoHtml = (showMemo && w.memo)
@@ -1749,16 +1762,16 @@
       : "";
 
     const row = `
-      <div class="entry" data-open="${escapeHtml(w.id)}" role="button" tabindex="0" style="--s:${sp.soft}">
+      <div class="entry" data-open="${escapeHtml(w.id)}" role="button" tabindex="0" style="--s:${sp.soft};--c:${isPlan ? "var(--text)" : sp.color}">
         <span class="entry-ico" aria-hidden="true">${sportIconHtml(sp)}</span>
         <div class="entry-main">
           <div class="entry-title">${escapeHtml(label)}${w.place ? `<span class="entry-place"> · ${escapeHtml(w.place)}</span>` : ""}</div>
-          ${tags.length ? `<div class="entry-tags">${tags.join("")}</div>` : ""}
+          ${tagsHtml}
           ${memoHtml}
         </div>
         <div class="entry-side">
           <span class="entry-val">${escapeHtml(val)}</span>
-          ${sub ? `<span class="entry-sub">${escapeHtml(sub)}</span>` : ""}
+          ${sub ? `<span class="entry-sub">${sub}</span>` : ""}
           ${sideAction}
         </div>
       </div>
@@ -1784,8 +1797,8 @@
       if (el) el.textContent = v;
     };
     setText("barSessions", String(done.length));
-    setText("barTime", mins >= 60 ? `${Number((mins / 60).toFixed(1))}시간` : `${mins}분`);
-    setText("barDist", String(Number(km.toFixed(2))));
+    setText("barTime", mins > 0 ? (mins / 60).toFixed(1) : "0");
+    setText("barDist", km > 0 ? km.toFixed(1) : "0");
     const barDistEl = document.getElementById("barDist");
     if (barDistEl) barDistEl.classList.toggle("zero", !(km > 0));
   }
