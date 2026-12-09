@@ -383,21 +383,48 @@
       return true;
     }
     const sent = new Set();
-    for (const op of queued) {
-      const key = `${op.kind}:${op.id}`;
+    const deletes = queued.filter((op) => op.kind === "delete");
+    const upserts = queued.filter((op) => op.kind === "upsert" && op.item);
+
+    for (const op of deletes) {
       try {
-        if (op.kind === "delete") {
-          const { error } = await cloud.client.from(CLOUD_TABLE).delete().eq("id", op.id);
-          if (error) throw error;
-        } else if (op.kind === "upsert" && op.item) {
-          const { error } = await cloud.client.from(CLOUD_TABLE).upsert(itemToRow(op.item), { onConflict: "id" });
-          if (error) throw error;
-        }
-        sent.add(key);
+        const { error } = await cloud.client.from(CLOUD_TABLE).delete().eq("id", op.id);
+        if (error) throw error;
+        sent.add(`delete:${op.id}`);
       } catch (err) {
-        // 못 보낸 것은 큐에 남겨 두고 다음 기회에 다시 보낸다.
+        // 못 지운 것은 큐에 남겨 두고 다음 기회에 다시 보낸다.
       }
     }
+
+    if (upserts.length) {
+      // 한 번에 묶어 보내고(빠름), 한 건이라도 거절되면 한 건씩 다시 시도한다.
+      let bulkOk = false;
+      try {
+        const { error } = await cloud.client
+          .from(CLOUD_TABLE)
+          .upsert(upserts.map((op) => itemToRow(op.item)), { onConflict: "id" });
+        if (error) throw error;
+        bulkOk = true;
+      } catch (err) {
+        bulkOk = false;
+      }
+      if (bulkOk) {
+        upserts.forEach((op) => sent.add(`upsert:${op.id}`));
+      } else {
+        for (const op of upserts) {
+          try {
+            const { error } = await cloud.client
+              .from(CLOUD_TABLE)
+              .upsert(itemToRow(op.item), { onConflict: "id" });
+            if (error) throw error;
+            sent.add(`upsert:${op.id}`);
+          } catch (err) {
+            // 남겨 둔다
+          }
+        }
+      }
+    }
+
     // 보내는 동안 새로 쌓인 변경이 지워지지 않도록 남은 큐를 다시 읽어 걸러 낸다.
     const remain = readCloudQueue().filter((op) => !sent.has(`${op.kind}:${op.id}`));
     writeCloudQueue(remain);
