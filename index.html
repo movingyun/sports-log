@@ -1757,6 +1757,85 @@
       transform: translate(-50%, 0);
     }
 
+    /* ---------------- 설치 안내 배너 (홈 화면에 추가) ---------------- */
+    .install-banner {
+      position: fixed;
+      left: 50%;
+      bottom: calc(76px + env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      width: calc(100% - 24px);
+      max-width: 516px;
+      z-index: 45;
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+      padding: 12px 8px 12px 14px;
+      background: #16191D;
+      border: 1px solid #22C55E;
+      border-radius: 16px;
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.62);
+      animation: installBannerIn 0.26s ease-out;
+    }
+
+    @keyframes installBannerIn {
+      from { opacity: 0; transform: translate(-50%, 10px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+
+    .install-banner-body { flex: 1 1 auto; min-width: 0; }
+
+    .install-banner-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #F2F4F5;
+      letter-spacing: -0.02em;
+      line-height: 1.35;
+    }
+
+    .install-banner-desc {
+      margin-top: 4px;
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: #9BA3A8;
+      letter-spacing: -0.02em;
+      word-break: keep-all;
+    }
+
+    .install-banner-desc .hl { color: #22C55E; font-weight: 700; }
+
+    .install-banner-cta {
+      margin-top: 9px;
+      width: 100%;
+      padding: 9px 12px;
+      border: 0;
+      border-radius: 10px;
+      background: #22C55E;
+      color: #04150A;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      cursor: pointer;
+    }
+
+    .install-banner-cta:active { transform: scale(0.985); }
+
+    .install-banner-close {
+      flex: 0 0 auto;
+      width: 24px;
+      height: 24px;
+      display: grid;
+      place-items: center;
+      border: 0;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      color: #687076;
+      font-family: inherit;
+      font-size: 11px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
     /* ---------------- Desktop ---------------- */
     @media (min-width: 600px) {
       .app-shell {
@@ -1911,6 +1990,16 @@
         <span>백업</span>
       </button>
     </nav>
+  </div>
+
+  <!-- 홈 화면에 추가 안내 배너 (기기·브라우저에 맞는 방법 한 가지만 보여 준다) -->
+  <div class="install-banner" id="installBanner" role="complementary" aria-label="홈 화면에 추가 안내" hidden>
+    <div class="install-banner-body">
+      <div class="install-banner-title" id="installBannerTitle">📱 홈 화면에 앱으로 추가하기</div>
+      <div class="install-banner-desc" id="installBannerDesc"></div>
+      <button class="install-banner-cta" id="installBannerCta" type="button" hidden>📲 앱으로 바로 설치하기</button>
+    </div>
+    <button class="install-banner-close" id="installBannerClose" type="button" aria-label="설치 안내 닫기">✕</button>
   </div>
 
   <!-- Workout sheet -->
@@ -4828,6 +4917,110 @@
       checkStorage();
       loadWorkouts();
       render();
+    })();
+  </script>
+  <script>
+    /* 홈 화면에 추가 안내: 인앱 브라우저 / iOS / Android 중 지금 기기에 맞는 방법 하나만 띄운다 */
+    (function () {
+      const DISMISS_KEY = "sportsLog.installBanner.dismissed.v1";
+      const banner = document.getElementById("installBanner");
+      if (!banner) return;
+
+      const titleEl = document.getElementById("installBannerTitle");
+      const descEl = document.getElementById("installBannerDesc");
+      const ctaEl = document.getElementById("installBannerCta");
+      const closeEl = document.getElementById("installBannerClose");
+
+      const ua = navigator.userAgent || "";
+      const isIOS =
+        /iPhone|iPad|iPod/.test(ua) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      const isAndroid = /Android/i.test(ua);
+      const isMobile = isIOS || isAndroid || /Mobile|Windows Phone|BlackBerry|Opera Mini/i.test(ua);
+      // 카카오톡·인스타그램·페이스북·라인·네이버 등 앱 안에서 열린 브라우저
+      const inApp = /KAKAOTALK|Instagram|FBAN|FBAV|FB_IAB|Line\/|NAVER|Snapchat|Twitter/i.test(ua);
+      const standalone =
+        window.matchMedia("(display-mode: standalone)").matches ||
+        window.navigator.standalone === true;
+
+      let deferredPrompt = null;
+      let mode = null;
+
+      function dismissed() {
+        try { return localStorage.getItem(DISMISS_KEY) === "1"; } catch (e) { return false; }
+      }
+      function dismiss() {
+        try { localStorage.setItem(DISMISS_KEY, "1"); } catch (e) {}
+        banner.hidden = true;
+      }
+
+      function paint() {
+        if (mode === "inapp") {
+          titleEl.textContent = "📱 브라우저에서 열어 주세요";
+          descEl.innerHTML =
+            "오른쪽 메뉴(⋯) → Safari 또는 Chrome으로 열기를 눌러야 홈 화면에 추가할 수 있어요.";
+          ctaEl.hidden = true;
+        } else if (mode === "ios") {
+          titleEl.textContent = "📱 홈 화면에 앱으로 추가하기";
+          descEl.innerHTML =
+            '<span class="hl">공유(□↑)</span> (안 보이면 주소창 옆 ≡) → <span class="hl">홈 화면에 추가</span>';
+          ctaEl.hidden = true;
+        } else if (mode === "android") {
+          titleEl.textContent = "📱 홈 화면에 앱으로 추가하기";
+          if (deferredPrompt) {
+            descEl.innerHTML = "아래 버튼을 누르면 바로 앱처럼 설치돼요.";
+            ctaEl.hidden = false;
+          } else {
+            descEl.innerHTML = "브라우저 메뉴(⋮) → 홈 화면에 추가(앱 설치)";
+            ctaEl.hidden = true;
+          }
+        }
+      }
+
+      function reveal() {
+        if (dismissed()) return;
+        paint();
+        banner.hidden = false;
+      }
+
+      if (standalone || !isMobile || dismissed()) return;
+
+      if (inApp) mode = "inapp";
+      else if (isIOS) mode = "ios";
+      else if (isAndroid) mode = "android";
+      else return;
+
+      window.addEventListener("beforeinstallprompt", (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+        if (mode === "android" && !dismissed()) reveal();
+      });
+
+      window.addEventListener("appinstalled", () => {
+        banner.hidden = true;
+        try { localStorage.setItem(DISMISS_KEY, "1"); } catch (e) {}
+      });
+
+      ctaEl.addEventListener("click", async () => {
+        if (!deferredPrompt) return;
+        const prompt = deferredPrompt;
+        deferredPrompt = null;
+        try {
+          prompt.prompt();
+          await prompt.userChoice;
+        } catch (e) {}
+        dismiss();
+      });
+
+      closeEl.addEventListener("click", dismiss);
+
+      if (mode === "android") {
+        // Chrome은 로드 직후 beforeinstallprompt를 보낸다. 잠깐 기다렸다가 없으면 메뉴 안내로 보여 준다.
+        let waitTimer = setTimeout(reveal, 1200);
+        window.addEventListener("beforeinstallprompt", () => clearTimeout(waitTimer), { once: true });
+      } else {
+        reveal();
+      }
     })();
   </script>
   <script>
