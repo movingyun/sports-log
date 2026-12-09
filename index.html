@@ -44,6 +44,8 @@
       --fitness-soft: rgba(45, 212, 191, 0.16);
       --other: #FBBF24;
       --other-soft: rgba(251, 191, 36, 0.16);
+      --yoga: #F472B6;
+      --yoga-soft: rgba(244, 114, 182, 0.16);
       --danger: #F87171;
       --danger-soft: rgba(248, 113, 113, 0.14);
       --sun: #4E9BFF;
@@ -1173,6 +1175,56 @@
       cursor: pointer;
     }
 
+    /* 요가 종류 드롭다운 */
+    .select {
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      border: 1px solid var(--hair);
+      background-color: #0C0E10;
+      color: var(--text);
+      border-radius: 9px;
+      padding: 10px 34px 10px 11px;
+      font-family: inherit;
+      font-size: 14px;
+      line-height: 1.4;
+      letter-spacing: inherit;
+      outline: none;
+      appearance: none;
+      -webkit-appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239BA3A8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 11px center;
+      background-size: 14px 14px;
+    }
+
+    /* 요가 집중 부위 칩 (복수 선택) */
+    .yoga-focus-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .yoga-focus {
+      border: 1px solid var(--hair);
+      background: #0C0E10;
+      color: var(--text-2);
+      border-radius: 999px;
+      padding: 6px 11px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      cursor: pointer;
+    }
+
+    .yoga-focus.active {
+      border-color: rgba(244, 114, 182, 0.55);
+      background: var(--yoga-soft);
+      color: var(--text);
+    }
+
     .save-btn {
       width: 100%;
       border: 0;
@@ -1462,6 +1514,80 @@
 
     .set-ex-inp:focus,
     .set-num-inp:focus { border-color: #2E3A32; }
+
+    /* 운동명 자동완성: 인풋 바로 아래 드롭다운 + 부위 배지 */
+    .ac-wrap {
+      position: relative;
+      min-width: 0;
+    }
+
+    .ac-list {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      right: 0;
+      z-index: 60;
+      max-height: 224px;
+      overflow-y: auto;
+      background: #101214;
+      border: 1px solid var(--hair);
+      border-radius: 9px;
+      box-shadow: 0 14px 28px rgba(0, 0, 0, 0.65);
+      -webkit-overflow-scrolling: touch;
+    }
+
+    /* 아래 공간이 모자라면 인풋 위로 펼친다. */
+    .ac-list.up {
+      top: auto;
+      bottom: calc(100% + 4px);
+      box-shadow: 0 -14px 28px rgba(0, 0, 0, 0.65);
+    }
+
+    .ac-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      padding: 9px 10px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .ac-item + .ac-item { border-top: 1px solid var(--hair-2); }
+    .ac-item:hover, .ac-item:active { background: #17191C; }
+
+    .ac-name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .ac-hit {
+      background: transparent;
+      color: #22C55E;
+      font-weight: 800;
+    }
+
+    .ac-part {
+      flex-shrink: 0;
+      border: 1px solid var(--hair);
+      background: #0C0E10;
+      color: var(--text-2);
+      border-radius: 999px;
+      padding: 1px 7px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
 
     .same-prev {
       display: inline-flex;
@@ -1867,6 +1993,27 @@
           <button class="add-match-btn" id="addSetBtn" type="button">＋ 세트 추가</button>
         </div>
 
+        <div class="field" id="yogaField" style="display:none;">
+          <label for="yogaStyleSelect">요가 종류</label>
+          <select class="select" id="yogaStyleSelect">
+            <option value="">종류 선택</option>
+            <option value="빈야사">빈야사</option>
+            <option value="하타">하타</option>
+            <option value="아쉬탕가">아쉬탕가</option>
+            <option value="인요가">인요가</option>
+            <option value="힐링·릴렉스">힐링·릴렉스</option>
+            <option value="파워요가">파워요가</option>
+            <option value="필라테스요가">필라테스요가</option>
+            <option value="__custom__">직접 입력</option>
+          </select>
+          <input class="input" id="yogaStyleCustom" type="text" placeholder="요가 종류를 적어 주세요" maxlength="20" style="display:none;margin-top:8px;" />
+        </div>
+
+        <div class="field" id="yogaFocusField" style="display:none;">
+          <label>집중 부위</label>
+          <div class="yoga-focus-chips" id="yogaFocusChips"></div>
+        </div>
+
         <div class="field" id="matchResultField">
           <label>경기 결과 (우리팀 · 점수 : 점수 · 상대팀)</label>
           <div class="matches-list" id="matchesList"></div>
@@ -1928,11 +2075,12 @@
         { id: "badminton", name: "배드민턴", emoji: "🏸", color: "var(--badminton)", soft: "var(--badminton-soft)" },
         { id: "running", name: "러닝", emoji: "🏃", color: "var(--running)", soft: "var(--running-soft)" },
         { id: "fitness", name: "헬스", emoji: "🏋️", color: "var(--fitness)", soft: "var(--fitness-soft)" },
+        { id: "yoga", name: "요가", emoji: "🧘", color: "var(--yoga)", soft: "var(--yoga-soft)" },
         { id: "soccer", name: "축구", emoji: "⚽", color: "var(--soccer)", soft: "var(--soccer-soft)" },
         { id: "other", name: "기타", emoji: "💪", color: "var(--other)", soft: "var(--other-soft)" }
       ];
 
-      const SPORT_SHORT = { tennis: "테니스", badminton: "배드", running: "러닝", fitness: "헬스", soccer: "축구", other: "기타" };
+      const SPORT_SHORT = { tennis: "테니스", badminton: "배드", running: "러닝", fitness: "헬스", yoga: "요가", soccer: "축구", other: "기타" };
       const RES_LABEL = { win: "승", loss: "패", draw: "무" };
       const WEEKDAY_KO = ["일", "월", "화", "수", "목", "금", "토"];
 
@@ -1955,6 +2103,8 @@
         formSport: "tennis",
         formMatches: [],
         formSets: [],
+        formYogaStyle: "",
+        formYogaFocus: [],
         manualModePicked: false,
         confirmDeleteId: null,
         confirmSheetDelete: false,
@@ -2056,6 +2206,11 @@
           pace: String(raw.pace || ""),
           matches,
           sets,
+          // 요가: 종류 한 가지 + 집중 부위 여러 개. 예전 기록·백업에는 없으므로 비어 있게 읽는다.
+          yogaStyle: String(raw.yogaStyle || "").trim(),
+          yogaFocus: Array.isArray(raw.yogaFocus)
+            ? raw.yogaFocus.map((v) => String(v == null ? "" : v).trim()).filter(Boolean)
+            : [],
           place: String(raw.place || ""),
           intensity: String(raw.intensity || ""),
           memo: String(raw.memo || ""),
@@ -2291,7 +2446,8 @@
         soccer: "soccer", football: "soccer", "축구": "soccer",
         "weight training": "fitness", weighttraining: "fitness", workout: "fitness", "strength training": "fitness",
         strength: "fitness", crossfit: "fitness", "헬스": "fitness", "근력 운동": "fitness", "근력운동": "fitness",
-        "웨이트 트레이닝": "fitness", "실내 근력 운동": "fitness"
+        "웨이트 트레이닝": "fitness", "실내 근력 운동": "fitness",
+        yoga: "yoga", "요가": "yoga", vinyasa: "yoga", hatha: "yoga", ashtanga: "yoga", "power yoga": "yoga"
       };
 
       function sportFromType(typeRaw) {
@@ -2301,6 +2457,7 @@
         if (/run|달리기|러닝|조깅/.test(key)) return { sport: "running", customSport: "" };
         if (/tennis|테니스/.test(key)) return { sport: "tennis", customSport: "" };
         if (/badminton|배드민턴/.test(key)) return { sport: "badminton", customSport: "" };
+        if (/yoga|요가|vinyasa|hatha|ashtanga/.test(key)) return { sport: "yoga", customSport: "" };
         if (/soccer|football|축구/.test(key)) return { sport: "soccer", customSport: "" };
         if (/weight|strength|workout|헬스|근력|crossfit|circuit/.test(key)) return { sport: "fitness", customSport: "" };
         return { sport: "other", customSport: raw };
@@ -2862,6 +3019,13 @@
         return w.sport === "other" && w.customSport ? w.customSport : sp.name;
       }
 
+      // 요가 목록 표기: '빈야사 · 코어, 골반·하체' — 고른 항목만 남긴다.
+      function yogaTagText(w) {
+        const style = String(w.yogaStyle || "").trim();
+        const focus = (Array.isArray(w.yogaFocus) ? w.yogaFocus : []).filter(Boolean);
+        return [style, focus.length ? focus.join(", ") : ""].filter(Boolean).join(" · ");
+      }
+
       /* ---------------- Calendar ---------------- */
       function sportCalEmoji(w) {
         const sp = sportMap[w.sport] || sportMap.other;
@@ -3031,6 +3195,10 @@
         if (!isPlan && w.sport === "fitness") {
           const setSum = setSummaryText(w);
           if (setSum) tags.push(`<span class="tag">${escapeHtml(setSum)}</span>`);
+        }
+        if (!isPlan && w.sport === "yoga") {
+          const yogaTag = yogaTagText(w);
+          if (yogaTag) tags.push(`<span class="tag">${escapeHtml(yogaTag)}</span>`);
         }
 
         let val = "";
@@ -3281,7 +3449,7 @@
           filtered = filtered.filter((w) => {
             const matchFields = getItemMatches(w).flatMap((m) => [m.myTeam, m.opponent, m.score]);
             const setFields = getItemSets(w).map((s) => s.exercise);
-            return [w.memo, w.place, w.score, w.customSport, sportMap[w.sport]?.name, ...matchFields, ...setFields]
+            return [w.memo, w.place, w.score, w.customSport, w.yogaStyle, ...(Array.isArray(w.yogaFocus) ? w.yogaFocus : []), sportMap[w.sport]?.name, ...matchFields, ...setFields]
               .filter(Boolean)
               .some((v) => String(v).toLowerCase().includes(q));
           });
@@ -3726,6 +3894,43 @@
         renderPlaceSuggestions();
       });
 
+      /* ---------------- 요가 종류 · 집중 부위 ---------------- */
+      const YOGA_STYLES = ["빈야사", "하타", "아쉬탕가", "인요가", "힐링·릴렉스", "파워요가", "필라테스요가"];
+      const YOGA_CUSTOM = "__custom__";
+      const YOGA_FOCUS_OPTIONS = ["전신", "코어", "골반·하체", "어깨·등", "유연성"];
+
+      // 목록에 없는 값(직접 입력·백업에서 온 값)도 잃지 않고 칩으로 함께 보여 준다.
+      function yogaFocusOptions() {
+        const picked = Array.isArray(state.formYogaFocus) ? state.formYogaFocus : [];
+        const extra = picked.filter((n) => !YOGA_FOCUS_OPTIONS.includes(n));
+        return YOGA_FOCUS_OPTIONS.concat(extra);
+      }
+
+      function renderYogaFocusUI() {
+        const box = document.getElementById("yogaFocusChips");
+        if (!box) return;
+        const picked = Array.isArray(state.formYogaFocus) ? state.formYogaFocus : [];
+        box.innerHTML = yogaFocusOptions().map((name) => {
+          const on = picked.includes(name);
+          return `<button class="yoga-focus${on ? " active" : ""}" type="button" data-yoga-focus="${escapeHtml(name)}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(name)}</button>`;
+        }).join("");
+      }
+
+      // 드롭다운에서 '직접 입력'을 고르면 바로 아래 입력칸을 열고 커서를 넣는다.
+      function syncYogaStyleUI() {
+        const sel = document.getElementById("yogaStyleSelect");
+        const inp = document.getElementById("yogaStyleCustom");
+        if (!sel || !inp) return;
+        const custom = sel.value === YOGA_CUSTOM;
+        inp.style.display = custom ? "block" : "none";
+        if (custom) {
+          state.formYogaStyle = inp.value.trim();
+          try { inp.focus(); } catch (err) {}
+        } else {
+          state.formYogaStyle = sel.value;
+        }
+      }
+
       function setModeUI(mode) {
         state.formMode = mode;
         document.querySelectorAll(".mode-btn").forEach((b) => {
@@ -3739,6 +3944,7 @@
         const isRun = state.formSport === "running";
         const isMatchSport = state.formSport === "tennis" || state.formSport === "badminton" || state.formSport === "soccer";
         const isFitness = state.formSport === "fitness";
+        const isYoga = state.formSport === "yoga";
         const isOther = state.formSport === "other";
 
         document.getElementById("timeRangeField").style.display = "grid";
@@ -3747,6 +3953,8 @@
         document.getElementById("runningRow").style.display = (!isPlan && isRun) ? "grid" : "none";
         document.getElementById("matchResultField").style.display = (!isPlan && isMatchSport) ? "block" : "none";
         document.getElementById("fitnessSetsField").style.display = (!isPlan && isFitness) ? "block" : "none";
+        document.getElementById("yogaField").style.display = (!isPlan && isYoga) ? "block" : "none";
+        document.getElementById("yogaFocusField").style.display = (!isPlan && isYoga) ? "block" : "none";
         document.getElementById("customSportField").style.display = isOther ? "block" : "none";
         updateSheetActions();
         renderSetsUI();
@@ -3854,6 +4062,151 @@
         });
       }
 
+      /* ---------------- 헬스 운동명 자동완성 ----------------
+       * 부위별 10개씩 60개를 포함해 둔다. 입력한 글자를 공백·대소문자 무시하고
+       * 부분 일치시켜 실시간 드롭다운으로 보여 준다. (사본 1: 드롭다운 + 부위 배지)
+       * ------------------------------------------------------------- */
+      const EXERCISE_DB = [
+        /* 가슴 */
+        { name: "벤치프레스", part: "가슴" }, { name: "인클라인 벤치프레스", part: "가슴" },
+        { name: "디클라인 벤치프레스", part: "가슴" }, { name: "덤벨 벤치프레스", part: "가슴" },
+        { name: "인클라인 덤벨 프레스", part: "가슴" }, { name: "체스트 프레스", part: "가슴" },
+        { name: "펙 덱 플라이", part: "가슴" }, { name: "케이블 플라이", part: "가슴" },
+        { name: "딥스", part: "가슴" }, { name: "푸쉬업", part: "가슴" },
+        /* 등 */
+        { name: "데드리프트", part: "등" }, { name: "풀업(턱걸이)", part: "등" },
+        { name: "랫 풀다운", part: "등" }, { name: "바벨 로우", part: "등" },
+        { name: "덤벨 로우", part: "등" }, { name: "시티드 케이블 로우", part: "등" },
+        { name: "티바 로우", part: "등" }, { name: "암 풀다운", part: "등" },
+        { name: "백 익스텐션", part: "등" }, { name: "친업", part: "등" },
+        /* 하체 */
+        { name: "스쿼트", part: "하체" }, { name: "프론트 스쿼트", part: "하체" },
+        { name: "레그 프레스", part: "하체" }, { name: "런지", part: "하체" },
+        { name: "불가리안 스플릿 스쿼트", part: "하체" }, { name: "레그 익스텐션", part: "하체" },
+        { name: "레그 컬", part: "하체" }, { name: "루마니안 데드리프트", part: "하체" },
+        { name: "힙 쓰러스트", part: "하체" }, { name: "카프 레이즈", part: "하체" },
+        /* 어깨 */
+        { name: "오버헤드 프레스(OHP)", part: "어깨" }, { name: "덤벨 숄더 프레스", part: "어깨" },
+        { name: "아놀드 프레스", part: "어깨" }, { name: "사이드 레터럴 레이즈", part: "어깨" },
+        { name: "프론트 레이즈", part: "어깨" }, { name: "벤트오버 레터럴 레이즈", part: "어깨" },
+        { name: "리어 델트 플라이", part: "어깨" }, { name: "페이스 풀", part: "어깨" },
+        { name: "업라이트 로우", part: "어깨" }, { name: "슈러그", part: "어깨" },
+        /* 팔 */
+        { name: "바벨 컬", part: "팔" }, { name: "덤벨 컬", part: "팔" },
+        { name: "해머 컬", part: "팔" }, { name: "프리처 컬", part: "팔" },
+        { name: "케이블 컬", part: "팔" }, { name: "트라이셉스 푸쉬다운", part: "팔" },
+        { name: "라잉 트라이셉스 익스텐션", part: "팔" }, { name: "오버헤드 트라이셉스 익스텐션", part: "팔" },
+        { name: "덤벨 킥백", part: "팔" }, { name: "클로즈 그립 벤치프레스", part: "팔" },
+        /* 복근 */
+        { name: "크런치", part: "복근" }, { name: "레그 레이즈", part: "복근" },
+        { name: "행잉 레그 레이즈", part: "복근" }, { name: "플랭크", part: "복근" },
+        { name: "케이블 크런치", part: "복근" }, { name: "러시안 트위스트", part: "복근" },
+        { name: "AB 롤아웃", part: "복근" }, { name: "버피", part: "복근" },
+        { name: "케틀벨 스윙", part: "복근" }, { name: "파머스 워크", part: "복근" },
+      ];
+
+      const AC_MAX = 8;
+
+      function acNormalize(s) {
+        return String(s == null ? "" : s).toLowerCase().replace(/\s+/g, "");
+      }
+
+      // 원본 글자 위치를 기억한 채 공백만 지운 문자열을 만든다. (강조 표시용)
+      function acFlat(s) {
+        const raw = String(s == null ? "" : s);
+        const chars = [];
+        const map = [];
+        for (let i = 0; i < raw.length; i += 1) {
+          const ch = raw.charAt(i);
+          if (/\s/.test(ch)) continue;
+          chars.push(ch.toLowerCase());
+          map.push(i);
+        }
+        return { text: chars.join(""), map };
+      }
+
+      function exerciseMatches(query) {
+        const q = acNormalize(query);
+        if (!q) return [];
+        const hits = [];
+        EXERCISE_DB.forEach((ex) => {
+          const at = acNormalize(ex.name).indexOf(q);
+          if (at < 0) return;
+          hits.push({ ex, at, len: acNormalize(ex.name).length });
+        });
+        hits.sort((a, b) => (a.at - b.at) || (a.len - b.len));
+        return hits.slice(0, AC_MAX).map((h) => h.ex);
+      }
+
+      function highlightExerciseName(name, query) {
+        const q = acNormalize(query);
+        const flat = acFlat(name);
+        const at = q ? flat.text.indexOf(q) : -1;
+        if (at < 0) return escapeHtml(name);
+        const from = flat.map[at];
+        const to = flat.map[at + q.length - 1];
+        return escapeHtml(name.slice(0, from)) +
+          `<mark class="ac-hit">${escapeHtml(name.slice(from, to + 1))}</mark>` +
+          escapeHtml(name.slice(to + 1));
+      }
+
+      function hideExerciseSuggest(idx) {
+        const listEl = document.querySelector('[data-ac-list="' + idx + '"]');
+        if (!listEl) return;
+        listEl.hidden = true;
+        listEl.innerHTML = "";
+      }
+
+      function hideAllExerciseSuggest() {
+        document.querySelectorAll("[data-ac-list]").forEach((el) => {
+          el.hidden = true;
+          el.innerHTML = "";
+        });
+      }
+
+      function updateExerciseSuggest(idx, value) {
+        const listEl = document.querySelector('[data-ac-list="' + idx + '"]');
+        if (!listEl) return;
+        const list = exerciseMatches(value);
+        if (list.length === 0) {
+          hideExerciseSuggest(idx);
+          return;
+        }
+        listEl.innerHTML = list.map((ex) => `
+          <button class="ac-item" type="button" data-ac-pick="${escapeHtml(ex.name)}" data-ac-idx="${idx}">
+            <span class="ac-name">${highlightExerciseName(ex.name, value)}</span>
+            <span class="ac-part">${escapeHtml(ex.part)}</span>
+          </button>
+        `).join("");
+        listEl.hidden = false;
+        // 아래로 펼칠 자리가 없으면 인풋 위로 펼친다. (마지막 세트·시트 아래쪽에서도 다 보이게)
+        const wrap = listEl.parentElement;
+        const sheet = typeof listEl.closest === "function" ? listEl.closest(".sheet") : null;
+        if (wrap && sheet) {
+          const wRect = wrap.getBoundingClientRect();
+          const sRect = sheet.getBoundingClientRect();
+          const room = sRect.bottom - wRect.bottom;
+          const listH = listEl.getBoundingClientRect().height;
+          listEl.classList.toggle("up", room < listH + 40 && (wRect.top - sRect.top) > room);
+        }
+      }
+
+      function pickExercise(idx, name) {
+        const row = state.formSets[idx];
+        if (!row) return;
+        row.exercise = setText(name);
+        row.sameAsPrev = false;
+        const chk = document.querySelector('[data-same-idx="' + idx + '"]');
+        if (chk && chk.checked !== undefined) chk.checked = false;
+        syncSetInputs(idx);
+        hideAllExerciseSuggest();
+        syncFollowingSets(idx);
+        const inp = document.querySelector('[data-sex-idx="' + idx + '"]');
+        if (inp) {
+          try { inp.focus(); } catch (err) {}
+        }
+      }
+
       /* ---------------- 헬스 세트 기록 ---------------- */
       function emptySetRow() {
         // 새 세트는 언제나 '중량'으로 시작한다.
@@ -3900,7 +4253,10 @@
                 </div>
               </div>
               <div class="set-inputs${bw ? " is-bw" : ""}">
-                <input class="set-ex-inp" type="text" placeholder="운동명" maxlength="24" value="${escapeHtml(s.exercise)}" data-sex-idx="${idx}" aria-label="${idx + 1}세트 운동명" />
+                <div class="ac-wrap">
+                  <input class="set-ex-inp" type="text" placeholder="운동명" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false" value="${escapeHtml(s.exercise)}" data-sex-idx="${idx}" aria-label="${idx + 1}세트 운동명" aria-autocomplete="list" />
+                  <div class="ac-list" data-ac-list="${idx}" hidden></div>
+                </div>
                 <input class="set-num-inp set-wt-inp" type="text" inputmode="decimal" placeholder="kg" maxlength="6" value="${escapeHtml(setText(s.weight))}" data-swt-idx="${idx}" aria-label="${idx + 1}세트 무게" />
                 <input class="set-num-inp" type="text" inputmode="numeric" placeholder="회" maxlength="4" value="${escapeHtml(setText(s.reps))}" data-srp-idx="${idx}" aria-label="${idx + 1}세트 횟수" />
               </div>
@@ -4018,6 +4374,32 @@
             }
           }
           syncFollowingSets(idx);
+          // 운동명을 고칠 때만 자동완성을 연다. 무게·횟수 칸은 닫는다.
+          if (field === "exercise") updateExerciseSuggest(idx, t.value);
+          else hideExerciseSuggest(idx);
+        });
+
+        // 터치/클릭 모두 pointerdown 에서 바로 고른다. (input blur 로 선택이 취소되지 않게)
+        setsListEl.addEventListener("pointerdown", (e) => {
+          const t = e && e.target;
+          const item = t && typeof t.closest === "function" ? t.closest("[data-ac-pick]") : null;
+          if (!item) return;
+          if (e.cancelable) e.preventDefault();
+          pickExercise(Number(item.dataset.acIdx), item.dataset.acPick);
+        });
+
+        // pointerdown 이 없는 환경을 위한 보조 경로.
+        setsListEl.addEventListener("mousedown", (e) => {
+          const t = e && e.target;
+          const item = t && typeof t.closest === "function" ? t.closest("[data-ac-pick]") : null;
+          if (!item) return;
+          if (e.cancelable) e.preventDefault();
+          pickExercise(Number(item.dataset.acIdx), item.dataset.acPick);
+        });
+
+        // 다른 칸으로 옮기면 드롭다운을 닫는다.
+        setsListEl.addEventListener("focusout", () => {
+          hideAllExerciseSuggest();
         });
 
         setsListEl.addEventListener("change", (e) => {
@@ -4157,6 +4539,12 @@
         document.getElementById("memoInput").value = "";
         state.formMatches = [{ myTeam: "", myScore: "", oppScore: "", opponent: "", result: "" }];
         state.formSets = [emptySetRow()];
+        state.formYogaStyle = "";
+        state.formYogaFocus = [];
+        document.getElementById("yogaStyleSelect").value = "";
+        document.getElementById("yogaStyleCustom").value = "";
+        document.getElementById("yogaStyleCustom").style.display = "none";
+        renderYogaFocusUI();
         renderMatchesUI();
         setModeUI(defaultMode);
         renderSportPicker();
@@ -4198,6 +4586,15 @@
           sameAsPrev: false
         }));
         if (state.formSets.length === 0) state.formSets = [emptySetRow()];
+        // 요가: 목록에 있는 종류면 그대로, 없으면 '직접 입력'에 채워 둔다.
+        const yogaStyle = String(w.yogaStyle || "").trim();
+        const yogaStyleKnown = YOGA_STYLES.includes(yogaStyle);
+        document.getElementById("yogaStyleSelect").value = yogaStyle ? (yogaStyleKnown ? yogaStyle : YOGA_CUSTOM) : "";
+        document.getElementById("yogaStyleCustom").value = yogaStyle && !yogaStyleKnown ? yogaStyle : "";
+        document.getElementById("yogaStyleCustom").style.display = (yogaStyle && !yogaStyleKnown) ? "block" : "none";
+        state.formYogaStyle = yogaStyle;
+        state.formYogaFocus = Array.isArray(w.yogaFocus) ? w.yogaFocus.slice() : [];
+        renderYogaFocusUI();
         renderMatchesUI();
         setModeUI(convertToDone ? "done" : (w.status === "plan" ? "plan" : "done"));
         if (convertToDone) syncDurationFromTimeRange();
@@ -4295,6 +4692,29 @@
 
       document.getElementById("addSetBtn").addEventListener("click", addSetRow);
 
+      // 요가 종류: 드롭다운 / 직접 입력
+      document.getElementById("yogaStyleSelect").addEventListener("change", syncYogaStyleUI);
+      document.getElementById("yogaStyleCustom").addEventListener("input", (e) => {
+        state.formYogaStyle = String(e.target.value || "").trim();
+      });
+
+      // 요가 집중 부위: 여러 개 토글
+      document.getElementById("yogaFocusChips").addEventListener("click", (e) => {
+        const t = e && e.target;
+        let btn = t && t.dataset && t.dataset.yogaFocus ? t : null;
+        if (!btn && t && typeof t.closest === "function") btn = t.closest("[data-yoga-focus]");
+        if (!btn) return;
+        const name = btn.dataset.yogaFocus;
+        const picked = Array.isArray(state.formYogaFocus) ? state.formYogaFocus.slice() : [];
+        const at = picked.indexOf(name);
+        if (at >= 0) picked.splice(at, 1);
+        else picked.push(name);
+        // 저장·표시 순서는 칩 순서로 고정한다.
+        const order = YOGA_FOCUS_OPTIONS.concat(picked.filter((n) => !YOGA_FOCUS_OPTIONS.includes(n)));
+        state.formYogaFocus = order.filter((n) => picked.includes(n));
+        renderYogaFocusUI();
+      });
+
       document.getElementById("workoutForm").addEventListener("submit", async (e) => {
         e.preventDefault();
         const existingId = document.getElementById("editId").value;
@@ -4313,6 +4733,11 @@
         const isRun = state.formSport === "running";
         const isMatchSport = state.formSport === "tennis" || state.formSport === "badminton" || state.formSport === "soccer";
         const isFitness = state.formSport === "fitness";
+        const isYoga = state.formSport === "yoga";
+        const yogaSelVal = document.getElementById("yogaStyleSelect").value;
+        const yogaStyleVal = yogaSelVal === YOGA_CUSTOM
+          ? document.getElementById("yogaStyleCustom").value.trim()
+          : yogaSelVal;
         const dateVal = document.getElementById("dateInput").value;
         const tFrom = document.getElementById("timeFromInput").value;
         const tTo = document.getElementById("timeToInput").value;
@@ -4353,6 +4778,8 @@
           pace: (!isPlan && isRun) ? document.getElementById("paceInput").value.trim() : "",
           matches: cleanedMatches,
           sets: cleanedSets,
+          yogaStyle: (!isPlan && isYoga) ? yogaStyleVal : "",
+          yogaFocus: (!isPlan && isYoga) ? (Array.isArray(state.formYogaFocus) ? state.formYogaFocus.slice() : []) : [],
           place: document.getElementById("placeInput").value.trim(),
           intensity: isPlan ? "" : prevIntensity,
           memo: document.getElementById("memoInput").value.trim(),
