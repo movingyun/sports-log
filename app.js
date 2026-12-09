@@ -3334,6 +3334,9 @@
   loadWorkouts();
   render();
 
+  // 첫 화면을 그렸으니 로딩 뼈대를 걷는다. (index.html 의 인라인 스크립트가 안전장치도 맡는다)
+  if (typeof window.__hideBootSkeleton === "function") window.__hideBootSkeleton();
+
   // 카카오 로그인에서 돌아온 주소에 오류가 남아 있으면 그 이유를 알려 준다.
   const authError = readAuthError();
   if (authError) {
