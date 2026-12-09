@@ -3975,6 +3975,7 @@
 // 홈 화면 앱(PWA): 온라인이면 항상 최신 화면을, 오프라인이면 캐시된 화면을 연다.
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
+    // updateViaCache: "none" — sw.js 자체를 HTTP 캐시에서 재사용하지 않고 항상 새로 받는다.
+    navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(() => {});
   });
 }

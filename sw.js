@@ -4,13 +4,13 @@
  * 화면은 index.html + styles.css + app.js 세 파일로 나뉘어 있어 셋 다 사전 캐시한다.
  * supabase-js(CDN)는 따로 캐시에 담아 두어, 오프라인이어도 스크립트가 없어 앱이 깨지지 않게 한다.
  */
-const CACHE = "sports-log-v1.1.3";
-const RUNTIME = "sports-log-runtime-v1.1.3";
+const CACHE = "sports-log-v1.1.4";
+const RUNTIME = "sports-log-runtime-v1.1.4";
 const SHELL = [
   "./",
   "./index.html",
-  "./styles.css",
-  "./app.js",
+  "./styles.css?v=1.1.4",
+  "./app.js?v=1.1.4",
   "./manifest.webmanifest",
   "./icon-v2-180.png",
   "./icon-v2-192.png",
@@ -48,9 +48,11 @@ self.addEventListener("fetch", (event) => {
   const sameOrigin = url.origin === self.location.origin;
 
   // 같은 앱 파일: 네트워크 우선, 실패하면 캐시
+  // GitHub Pages 는 파일에 max-age=600(10분)을 주므로, 캐시를 쓰지 않고 매번 서버에 물어본다.
+  // (그래야 장시간 켜 둔 홈 화면 앱도 새 app.js 를 받는다. 오프라인일 때만 아래 캐시로 떨어진다.)
   if (sameOrigin) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: "no-cache" })
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
