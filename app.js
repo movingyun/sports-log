@@ -1552,11 +1552,6 @@
   }
 
   /* ---------------- Calendar ---------------- */
-  function sportCalEmoji(w) {
-    const sp = sportMap[w.sport] || sportMap.other;
-    return sp.emoji || "💪";
-  }
-
   // 달력 칸에 들어갈 총 전적. 0인 항목은 빼고 띄어쓰기 없이 붙인다. (3승1패 / 2승 / 1승1무1패)
   function matchRecordShort(matches) {
     let wins = 0, losses = 0, draws = 0;
