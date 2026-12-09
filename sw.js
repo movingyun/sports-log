@@ -3,7 +3,7 @@
  *       오프라인이면 마지막으로 받은 화면을 캐시에서 연다.
  * 화면은 index.html + styles.css + app.js 세 파일로 나뉘어 있어 셋 다 사전 캐시한다.
  */
-const CACHE = "sports-log-v1.0.11";
+const CACHE = "sports-log-v1.0.12";
 const SHELL = [
   "./",
   "./index.html",

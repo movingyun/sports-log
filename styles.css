@@ -642,7 +642,7 @@ button {
   border-radius: 9px;
   padding: 9px 11px;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 16px;
   outline: none;
   -webkit-appearance: none;
 }
@@ -1119,7 +1119,7 @@ body.sheet-open {
   border-radius: 9px;
   padding: 10px 11px;
   font-family: inherit;
-  font-size: 14px;
+  font-size: 16px;
   outline: none;
   -webkit-appearance: none;
 }
@@ -1167,7 +1167,7 @@ body.sheet-open {
   border-radius: 9px;
   padding: 10px 34px 10px 11px;
   font-family: inherit;
-  font-size: 14px;
+  font-size: 16px;
   line-height: 1.4;
   letter-spacing: inherit;
   outline: none;
@@ -1317,7 +1317,7 @@ body.sheet-open {
   border-radius: 7px;
   padding: 6px 7px;
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 16px;
   outline: none;
 }
 
@@ -1330,7 +1330,7 @@ body.sheet-open {
   border-radius: 7px;
   padding: 6px 4px;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 800;
   text-align: center;
   outline: none;
@@ -1463,13 +1463,13 @@ body.sheet-open {
 
 .set-inputs {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 58px 48px;
+  grid-template-columns: minmax(0, 1fr) 62px 54px;
   gap: 5px;
   min-width: 0;
 }
 
 /* 맨몸 세트: 무게 칸을 빼고 운동명이 넓어진다. */
-.set-inputs.is-bw { grid-template-columns: minmax(0, 1fr) 48px; }
+.set-inputs.is-bw { grid-template-columns: minmax(0, 1fr) 54px; }
 .set-row.bw .set-wt-inp { display: none; }
 
 .set-ex-inp,
@@ -1482,7 +1482,7 @@ body.sheet-open {
   border-radius: 7px;
   padding: 7px;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 16px;
   outline: none;
   -webkit-appearance: none;
 }
@@ -1586,7 +1586,17 @@ body.sheet-open {
   width: 14px;
   height: 14px;
   margin: 0;
+  font-size: 16px;
   accent-color: var(--fitness);
+}
+
+/* iOS Safari는 16px 미만 입력칸에 포커스를 주면 화면을 강제로 확대한다(user-scalable=no도 무시).
+ * 아래 규칙은 나중에 폼 컨트롤을 추가할 때도 16px 아래로 내려가지 않게 마지막에 못박아 둔다. */
+#workoutForm input:not([type="checkbox"]):not([type="hidden"]),
+#workoutForm select,
+#workoutForm textarea,
+#searchInput {
+  font-size: 16px;
 }
 
 .set-empty {
