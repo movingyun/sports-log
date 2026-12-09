@@ -1,0 +1,2880 @@
+/* 운동 기록장 — 메인 앱 로직 · 홈 화면 추가 안내 → 서비스 워커 등록 */
+(function () {
+  const SPORTS = [
+    { id: "tennis", name: "테니스", emoji: "🎾", color: "var(--tennis)", soft: "var(--tennis-soft)" },
+    { id: "badminton", name: "배드민턴", emoji: "🏸", color: "var(--badminton)", soft: "var(--badminton-soft)" },
+    { id: "running", name: "러닝", emoji: "🏃", color: "var(--running)", soft: "var(--running-soft)" },
+    { id: "fitness", name: "헬스", emoji: "🏋️", color: "var(--fitness)", soft: "var(--fitness-soft)" },
+    { id: "yoga", name: "요가", emoji: "🧘", color: "var(--yoga)", soft: "var(--yoga-soft)" },
+    { id: "soccer", name: "축구", emoji: "⚽", color: "var(--soccer)", soft: "var(--soccer-soft)" },
+    { id: "other", name: "기타", emoji: "💪", color: "var(--other)", soft: "var(--other-soft)" }
+  ];
+
+  const SPORT_SHORT = { tennis: "테니스", badminton: "배드", running: "러닝", fitness: "헬스", yoga: "요가", soccer: "축구", other: "기타" };
+  const RES_LABEL = { win: "승", loss: "패", draw: "무" };
+  const WEEKDAY_KO = ["일", "월", "화", "수", "목", "금", "토"];
+
+  const sportMap = Object.fromEntries(SPORTS.map((s) => [s.id, s]));
+
+  function todayStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  const now = new Date();
+  let state = {
+    calYear: now.getFullYear(),
+    calMonth: now.getMonth(), // 0-indexed
+    selectedDate: todayStr(),
+    period: "month",
+    filterSport: "all",
+    search: "",
+    formMode: "plan",
+    formSport: "tennis",
+    formMatches: [],
+    formSets: [],
+    formYogaStyle: "",
+    formYogaFocus: [],
+    manualModePicked: false,
+    confirmDeleteId: null,
+    confirmSheetDelete: false,
+    swipeOpenId: null,
+    view: "calendar",
+    items: [],
+    loaded: false,
+    syncError: ""
+  };
+
+  function fmtDateStr(y, m, d) {
+    return `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  }
+
+  function loadAllItems() {
+    return Array.isArray(state.items) ? state.items : [];
+  }
+
+  /* ---------------------------------------------------------------
+   * 저장소: 이 브라우저의 localStorage 한 곳에만 저장한다.
+   * 처음 열면 빈 기록장으로 시작하고, JSON 파일로 백업/복원한다.
+   * ------------------------------------------------------------- */
+  const STORAGE_KEY = "sportsLog.workouts.v1";
+  let storageOk = true;
+  let toastTimer = null;
+
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add("show");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
+  function checkStorage() {
+    try {
+      const probe = STORAGE_KEY + ".probe";
+      localStorage.setItem(probe, "1");
+      localStorage.removeItem(probe);
+      storageOk = true;
+    } catch (err) {
+      storageOk = false;
+    }
+    if (storageOk) return;
+    const banner = document.createElement("div");
+    banner.className = "storage-warn";
+    banner.textContent =
+      "이 브라우저에서는 저장 공간을 쓸 수 없어요. 시크릿 모드를 끄거나 다른 브라우저로 열어 주세요. 지금 넣은 기록은 창을 닫으면 사라집니다.";
+    const body = document.querySelector(".scroll-body");
+    if (body) body.insertBefore(banner, body.firstChild);
+  }
+
+  // 어떤 형태의 기록이든 화면이 기대하는 필드로 맞춘다. (구버전·백업 파일 호환)
+  function normalizeItem(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const id = String(raw.id || "").trim();
+    if (!id) return null;
+    const sport = SPORTS.some((s) => s.id === raw.sport) ? raw.sport : "other";
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(raw.date || "")) ? String(raw.date) : "";
+    const legacyTime = String(raw.time || "");
+    const timeFrom = String(raw.timeFrom || legacyTime.split("~")[0] || "");
+    const timeTo = String(raw.timeTo || legacyTime.split("~")[1] || "");
+    const matches = Array.isArray(raw.matches)
+      ? raw.matches
+          .filter((m) => m && typeof m === "object")
+          .map((m) => ({
+            myTeam: String(m.myTeam || ""),
+            myScore: String(m.myScore ?? ""),
+            oppScore: String(m.oppScore ?? ""),
+            opponent: String(m.opponent || ""),
+            result: String(m.result || ""),
+            score: String(m.score || "")
+          }))
+      : [];
+    const sets = Array.isArray(raw.sets)
+      ? raw.sets
+          .filter((s) => s && typeof s === "object")
+          .map((s) => ({
+            exercise: String(s.exercise || ""),
+            weight: s.weight === undefined || s.weight === null ? "" : String(s.weight),
+            reps: s.reps === undefined || s.reps === null ? "" : String(s.reps),
+            // 예전 기록·백업에는 이 값이 없다. 없으면 '중량'으로 읽는다.
+            bodyweight: s.bodyweight === true || s.bodyweight === 1 ||
+              String(s.bodyweight) === "true" || String(s.bodyweight) === "1"
+          }))
+      : [];
+    const item = {
+      id,
+      status: raw.status === "plan" ? "plan" : "done",
+      sport,
+      customSport: String(raw.customSport || "").trim(),
+      date,
+      timeFrom,
+      timeTo,
+      time: timeTo ? `${timeFrom}~${timeTo}` : timeFrom,
+      duration: Number(raw.duration) || 0,
+      distance: Number(raw.distance) || 0,
+      pace: String(raw.pace || ""),
+      matches,
+      sets,
+      // 요가: 종류 한 가지 + 집중 부위 여러 개. 예전 기록·백업에는 없으므로 비어 있게 읽는다.
+      yogaStyle: String(raw.yogaStyle || "").trim(),
+      yogaFocus: Array.isArray(raw.yogaFocus)
+        ? raw.yogaFocus.map((v) => String(v == null ? "" : v).trim()).filter(Boolean)
+        : [],
+      place: String(raw.place || ""),
+      intensity: String(raw.intensity || ""),
+      memo: String(raw.memo || ""),
+      createdAt: Number(raw.createdAt) || 0
+    };
+    // 아주 옛 기록은 matches 대신 result/score 한 쌍만 갖고 있다. 그대로 살려 둔다.
+    if (raw.result) item.result = String(raw.result);
+    if (raw.score) item.score = String(raw.score);
+    return item;
+  }
+
+  function readStore() {
+    let raw = null;
+    try {
+      raw = localStorage.getItem(STORAGE_KEY);
+    } catch (err) {
+      return [];
+    }
+    if (!raw) return [];
+    let parsed = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      return [];
+    }
+    const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.items) ? parsed.items : []);
+    return list.map(normalizeItem).filter(Boolean);
+  }
+
+  function writeStore(items) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    } catch (err) {
+      showToast("브라우저 저장에 실패했어요. 시크릿 모드인지 확인해 주세요.");
+      throw err;
+    }
+  }
+
+  function loadWorkouts() {
+    state.items = readStore();
+    state.loaded = true;
+  }
+
+  function saveWorkoutItem(item) {
+    const items = loadAllItems().slice();
+    const idx = items.findIndex((x) => x.id === item.id);
+    if (idx >= 0) items[idx] = item;
+    else items.push(item);
+    writeStore(items);
+    state.items = items;
+    return item;
+  }
+
+  function deleteWorkoutItem(id) {
+    const items = loadAllItems().filter((x) => x.id !== id);
+    writeStore(items);
+    state.items = items;
+  }
+
+  function exportBackup() {
+    const items = loadAllItems();
+    const payload = {
+      app: "sports-log",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      count: items.length,
+      items
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `sports-log-backup-${todayStr()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(items.length > 0 ? `${items.length}건을 백업 파일로 내보냈어요` : "빈 기록장을 백업 파일로 내보냈어요");
+  }
+
+  /* =================================================================
+   * 파일 불러오기: JSON 백업 · CSV(스트라바/가민) · GPX · TCX 자동 판별
+   *  - 버튼은 하나. 고른 파일의 확장자와 본문을 보고 형식을 알아낸다.
+   *  - 파서는 브라우저 표준만 쓴다(외부 라이브러리 없음).
+   * ================================================================= */
+
+  // 기록장은 한국 시간(KST)으로 시각을 보여 준다. 파일마다 시간 표기가 달라서
+  // 아래 parseDateCell이 모두 이 기준(epoch ms)으로 맞춰 준다.
+  const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+  function pad2(n) { return String(n).padStart(2, "0"); }
+  function round2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
+
+  function kstParts(ms) {
+    const d = new Date(ms + KST_OFFSET_MS);
+    return {
+      y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, d: d.getUTCDate(),
+      h: d.getUTCHours(), mi: d.getUTCMinutes(), s: d.getUTCSeconds()
+    };
+  }
+  function kstDateStr(ms) {
+    const p = kstParts(ms);
+    return `${p.y}-${pad2(p.mo)}-${pad2(p.d)}`;
+  }
+  function kstTimeStr(ms) {
+    const p = kstParts(ms);
+    return `${pad2(p.h)}:${pad2(p.mi)}`;
+  }
+
+  const MONTH_NAMES = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+
+  /*
+   * 파일에 적힌 날짜 문자열 → { ms: epoch(ms), hasTime: 시각이 적혀 있었는지 }
+   *   "Dec 6, 2026, 4:56:00 AM"   스트라바 내보내기 → UTC로 적힌다
+   *   "2026년 12월 6일 오후 1:56"  한글 내보내기 → UTC로 적힌다
+   *   "2026-12-06 13:56:00"       가민·일반 CSV → 그 기기의 벽시계 시각(KST)으로 본다
+   *   "2026-12-06T04:56:00Z"      타임존이 적혀 있으면 그대로 환산한다
+   */
+  function parseDateCell(raw) {
+    const s = String(raw == null ? "" : raw).trim().replace(/^"|"$/g, "").replace(/\s+/g, " ");
+    if (!s) return null;
+    let y, mo, d, h = 0, mi = 0, se = 0, hasTime = false, zone = "";
+    let m = s.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?\s*(Z|[+-]\d{2}:?\d{2})?$/i);
+    if (m) {
+      y = Number(m[1]); mo = Number(m[2]); d = Number(m[3]);
+      if (m[4] !== undefined) {
+        h = Number(m[4]); mi = Number(m[5]); se = Number(m[6] || 0); hasTime = true;
+      }
+      zone = m[7] || "";
+    } else if ((m = s.match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})(?:,?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([APap][Mm])?)?/))) {
+      const mon = MONTH_NAMES[m[1].slice(0, 3).toLowerCase()];
+      if (mon === undefined) return null;
+      y = Number(m[3]); mo = mon + 1; d = Number(m[2]);
+      if (m[4] !== undefined) {
+        h = Number(m[4]); mi = Number(m[5]); se = Number(m[6] || 0); hasTime = true;
+        const ap = (m[7] || "").toLowerCase();
+        if (ap === "pm" && h < 12) h += 12;
+        if (ap === "am" && h === 12) h = 0;
+      }
+      zone = "Z";
+    } else if ((m = s.match(/^(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일(?:\s*(오전|오후|AM|PM)?\s*(\d{1,2})시(?:\s*(\d{1,2})분)?)?/))) {
+      y = Number(m[1]); mo = Number(m[2]); d = Number(m[3]);
+      if (m[5] !== undefined) {
+        h = Number(m[5]); mi = Number(m[6] || 0); hasTime = true;
+        if (/오후|PM/i.test(m[4] || "") && h < 12) h += 12;
+        if (/오전|AM/i.test(m[4] || "") && h === 12) h = 0;
+      }
+      zone = "Z";
+    } else if ((m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([APap][Mm])?)?/))) {
+      // 12/6/2026 13:56 (미국식) — 두 번째/세 번째가 12를 넘으면 날짜·달을 바꾼다
+      const a = Number(m[1]), b = Number(m[2]);
+      y = Number(m[3]);
+      mo = a > 12 ? b : a;
+      d = a > 12 ? a : b;
+      if (m[4] !== undefined) {
+        h = Number(m[4]); mi = Number(m[5]); se = Number(m[6] || 0); hasTime = true;
+        const ap = (m[7] || "").toLowerCase();
+        if (ap === "pm" && h < 12) h += 12;
+        if (ap === "am" && h === 12) h = 0;
+      }
+      zone = "Z";
+    } else {
+      return null;
+    }
+    if (!(mo >= 1 && mo <= 12) || !(d >= 1 && d <= 31) || !(h >= 0 && h <= 23) || !(mi >= 0 && mi <= 59)) return null;
+    let ms = Date.UTC(y, mo - 1, d, h, mi, se);
+    if (zone && zone.toUpperCase() !== "Z") {
+      const sign = zone.charAt(0) === "-" ? -1 : 1;
+      const digits = zone.slice(1).replace(":", "");
+      const oh = Number(digits.slice(0, 2)) || 0;
+      const om = Number(digits.slice(2, 4)) || 0;
+      ms -= sign * (oh * 60 + om) * 60000;
+    } else if (!zone) {
+      // 타임존 표기가 없는 수치 형식은 이미 KST 벽시계 시각이다.
+      ms -= KST_OFFSET_MS;
+    }
+    return { ms, hasTime };
+  }
+
+  /* "37:09" / "1:02:03" / "2230"(초) / "1시간 2분" → 초 */
+  function parseDurationSeconds(v) {
+    const s = String(v == null ? "" : v).trim().replace(/^"|"$/g, "");
+    if (!s) return 0;
+    if (/^\d+(?:[.,]\d+)?$/.test(s)) return Math.round(Number(s.replace(",", ".")));
+    const hms = s.match(/^(\d{1,3}):(\d{1,2})(?::(\d{1,2}))?$/);
+    if (hms) {
+      if (hms[3] !== undefined) return Number(hms[1]) * 3600 + Number(hms[2]) * 60 + Number(hms[3]);
+      return Number(hms[1]) * 60 + Number(hms[2]);
+    }
+    const ko = s.match(/(?:(\d+)\s*시간)?\s*(?:(\d+)\s*분)?\s*(?:(\d+)\s*초)?/);
+    if (ko && (ko[1] || ko[2] || ko[3])) {
+      return (Number(ko[1]) || 0) * 3600 + (Number(ko[2]) || 0) * 60 + (Number(ko[3]) || 0);
+    }
+    return 0;
+  }
+
+  /* 러닝 페이스 표기: 6'07" (초는 내림 — 러닝 앱들이 보여 주는 방식) */
+  function paceTextFrom(seconds, km) {
+    const sec = Number(seconds) || 0;
+    const d = Number(km) || 0;
+    if (sec <= 0 || d <= 0) return "";
+    const perKm = Math.floor(sec / d);
+    return `${Math.floor(perKm / 60)}'${pad2(perKm % 60)}"`;
+  }
+
+  /* CSV의 거리 칸 → km. 스트라바는 첫 Distance가 km, 뒤쪽 Distance가 m다. */
+  function distanceKmFromNumber(n, seconds) {
+    const d = Number(n);
+    if (!isFinite(d) || d <= 0) return 0;
+    if (d >= 1000) return round2(d / 1000);           // 미터로 적힌 값
+    if (d > 100) {
+      const hrs = Number(seconds) > 0 ? Number(seconds) / 3600 : 0;
+      if (!hrs || d / hrs > 60) return round2(d / 1000);  // 100km를 한 시간 안에? 미터로 본다
+    }
+    return round2(d);
+  }
+  function distanceKmFromCell(raw, seconds) {
+    let s = String(raw == null ? "" : raw).trim().replace(/^"|"$/g, "");
+    if (!s) return 0;
+    s = s.replace(/\s*(km|mi|m)\s*$/i, "").replace(/\s/g, "");
+    // 유럽식 소수 쉼표("4,97")만 쉼표를 소수점으로 본다.
+    if (/^\d{1,3},\d{1,3}$/.test(s)) s = s.replace(",", ".");
+    const n = Number(s);
+    return distanceKmFromNumber(n, seconds);
+  }
+
+  const SPORT_BY_TYPE = {
+    run: "running", running: "running", "trail run": "running", "trail running": "running",
+    "virtual run": "running", "virtualrun": "running", "track run": "running", jogging: "running",
+    "러닝": "running", "달리기": "running", "조깅": "running", "실외 달리기": "running", "실내 달리기": "running",
+    tennis: "tennis", "테니스": "tennis",
+    badminton: "badminton", "배드민턴": "badminton",
+    soccer: "soccer", football: "soccer", "축구": "soccer",
+    "weight training": "fitness", weighttraining: "fitness", workout: "fitness", "strength training": "fitness",
+    strength: "fitness", crossfit: "fitness", "헬스": "fitness", "근력 운동": "fitness", "근력운동": "fitness",
+    "웨이트 트레이닝": "fitness", "실내 근력 운동": "fitness",
+    yoga: "yoga", "요가": "yoga", vinyasa: "yoga", hatha: "yoga", ashtanga: "yoga", "power yoga": "yoga"
+  };
+
+  function sportFromType(typeRaw) {
+    const raw = String(typeRaw == null ? "" : typeRaw).trim().replace(/^"|"$/g, "");
+    const key = raw.toLowerCase();
+    if (SPORT_BY_TYPE[key]) return { sport: SPORT_BY_TYPE[key], customSport: "" };
+    if (/run|달리기|러닝|조깅/.test(key)) return { sport: "running", customSport: "" };
+    if (/tennis|테니스/.test(key)) return { sport: "tennis", customSport: "" };
+    if (/badminton|배드민턴/.test(key)) return { sport: "badminton", customSport: "" };
+    if (/yoga|요가|vinyasa|hatha|ashtanga/.test(key)) return { sport: "yoga", customSport: "" };
+    if (/soccer|football|축구/.test(key)) return { sport: "soccer", customSport: "" };
+    if (/weight|strength|workout|헬스|근력|crossfit|circuit/.test(key)) return { sport: "fitness", customSport: "" };
+    return { sport: "other", customSport: raw };
+  }
+
+  /* ---- CSV (RFC-4180: 따옴표·줄바꿈·쉼표가 값 안에 있어도 읽는다) ---- */
+  function parseCsvRows(text) {
+    const s = String(text == null ? "" : text).replace(/^\uFEFF/, "");
+    const rows = [];
+    let row = [], field = "", inQuotes = false;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charAt(i);
+      if (inQuotes) {
+        if (c === '"') {
+          if (s.charAt(i + 1) === '"') { field += '"'; i++; }
+          else inQuotes = false;
+        } else {
+          field += c;
+        }
+      } else if (c === '"') {
+        inQuotes = true;
+      } else if (c === ",") {
+        row.push(field); field = "";
+      } else if (c === "\n") {
+        row.push(field); rows.push(row); row = []; field = "";
+      } else if (c !== "\r") {
+        field += c;
+      }
+    }
+    if (field !== "" || row.length > 0) { row.push(field); rows.push(row); }
+    return rows.filter((r) => r.some((v) => String(v).trim() !== ""));
+  }
+
+  function normHeader(v) {
+    return String(v == null ? "" : v).toLowerCase().replace(/^\uFEFF/, "").replace(/^"|"$/g, "")
+      .replace(/[\s_]+/g, " ").trim();
+  }
+
+  const CSV_HEADER_ALIASES = {
+    id: ["activity id", "활동 id", "activityid", "id"],
+    date: ["activity date", "date", "날짜", "활동 날짜", "시작 시간", "시작시간", "start time", "starttime"],
+    name: ["activity name", "title", "name", "제목", "이름", "활동 이름"],
+    type: ["activity type", "sport", "type", "종목", "활동 유형", "운동 종류", "활동 종류"],
+    moving: ["moving time", "이동 시간", "움직인 시간", "movingtime"],
+    elapsed: ["elapsed time", "time", "총 시간", "경과 시간", "시간", "duration", "소요 시간"],
+    description: ["activity description", "description", "notes", "note", "설명", "메모", "비고"]
+  };
+
+  function findHeaderIndex(headers, names) {
+    for (let i = 0; i < names.length; i++) {
+      const at = headers.indexOf(names[i]);
+      if (at >= 0) return at;
+    }
+    return -1;
+  }
+  function findHeaderPrefix(headers, prefix) {
+    const out = [];
+    for (let i = 0; i < headers.length; i++) {
+      const h = headers[i];
+      if (h === prefix || h.indexOf(prefix + ".") === 0 || h.indexOf(prefix + " ") === 0) out.push(i);
+    }
+    return out;
+  }
+
+  function parseCsvWorkouts(text) {
+    const rows = parseCsvRows(text);
+    if (rows.length < 2) return null;
+    let headerRow = 0;
+    let headers = rows[0].map(normHeader);
+    const looksLikeHeader = (arr) => arr.some((h) => /activity|date|날짜|distance|거리|type|종목|time|시간/.test(h));
+    for (let i = 0; i < Math.min(rows.length, 5); i++) {
+      const cand = rows[i].map(normHeader);
+      if (looksLikeHeader(cand) && cand.filter((v) => v !== "").length >= 3) {
+        headerRow = i; headers = cand; break;
+      }
+    }
+    const idx = {};
+    Object.keys(CSV_HEADER_ALIASES).forEach((k) => { idx[k] = findHeaderIndex(headers, CSV_HEADER_ALIASES[k]); });
+    if (idx.date < 0) return null;
+    const distCols = findHeaderPrefix(headers, "distance");
+    const isStrava = headers.indexOf("activity id") >= 0 || headers.indexOf("moving time") >= 0 || headers.indexOf("activity name") >= 0;
+    const label = isStrava ? "스트라바 CSV" : "가민 CSV";
+    const items = [];
+    const usedIds = {};
+    for (let r = headerRow + 1; r < rows.length; r++) {
+      const row = rows[r];
+      const cell = (i) => (i >= 0 && i < row.length ? String(row[i] == null ? "" : row[i]) : "");
+      const dt = parseDateCell(cell(idx.date));
+      if (!dt) continue;
+      const typeRaw = cell(idx.type);
+      const info = typeRaw ? sportFromType(typeRaw) : { sport: "running", customSport: "" };
+      const elapsedSec = parseDurationSeconds(cell(idx.elapsed));
+      const movingSec = parseDurationSeconds(cell(idx.moving));
+      const windowSec = elapsedSec > 0 ? elapsedSec : movingSec;
+      const paceSec = movingSec > 0 ? movingSec : elapsedSec;
+      let km = 0;
+      for (let k = 0; k < distCols.length; k++) {
+        const v = distanceKmFromCell(cell(distCols[k]), paceSec);
+        if (v > 0) { km = v; break; }
+      }
+      const dateStr = kstDateStr(dt.ms);
+      const timeFrom = dt.hasTime ? kstTimeStr(dt.ms) : "";
+      const timeTo = dt.hasTime && windowSec > 0 ? kstTimeStr(dt.ms + windowSec * 1000) : "";
+      const duration = windowSec > 0 ? Math.max(1, Math.round(windowSec / 60)) : 0;
+      const memoParts = [];
+      const nm = cell(idx.name).trim();
+      if (nm) memoParts.push(nm);
+      const note = cell(idx.description).trim();
+      if (note) memoParts.push(note);
+      const actId = cell(idx.id).trim().replace(/[^0-9A-Za-z_-]/g, "");
+      let id = actId ? `${isStrava ? "strava" : "garmin"}-${actId}` : "";
+      if (!id) {
+        id = `${isStrava ? "strava" : "csv"}-${dateStr.replace(/-/g, "")}-` +
+          `${(timeFrom || "0000").replace(":", "")}-${info.sport}-${Math.round(km * 100)}`;
+      }
+      if (usedIds[id]) { usedIds[id] += 1; id = `${id}-${usedIds[id]}`; }
+      else usedIds[id] = 1;
+      items.push({
+        id,
+        status: "done",
+        sport: info.sport,
+        customSport: info.customSport,
+        date: dateStr,
+        timeFrom,
+        timeTo,
+        time: timeTo ? `${timeFrom}~${timeTo}` : timeFrom,
+        duration,
+        distance: info.sport === "running" ? km : 0,
+        pace: info.sport === "running" ? paceTextFrom(paceSec, km) : "",
+        matches: [],
+        sets: [],
+        place: "",
+        intensity: "",
+        memo: memoParts.join(" · "),
+        createdAt: dt.ms || 0
+      });
+    }
+    return { label, items };
+  }
+
+  /* ---- XML 도우미 (DOMParser 없이도 도는 정규식 기반) ---- */
+  function decodeXmlText(s) {
+    return String(s == null ? "" : s)
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+      .replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCharCode(parseInt(h, 16)))
+      .replace(/&#(\d+);/g, (m, d) => String.fromCharCode(Number(d)))
+      .replace(/&amp;/g, "&");
+  }
+  function xmlTagText(block, tag) {
+    const m = String(block || "").match(new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">", "i"));
+    return m ? decodeXmlText(m[1]).replace(/<[^>]*>/g, "").trim() : "";
+  }
+  function xmlAttr(attrs, name) {
+    const m = String(attrs || "").match(new RegExp(name + "\\s*=\\s*[\"']([^\"']*)[\"']", "i"));
+    return m ? decodeXmlText(m[1]) : "";
+  }
+
+  function haversineKm(a, b) {
+    const R = 6371.0088;
+    const rad = Math.PI / 180;
+    const dLat = (b.lat - a.lat) * rad;
+    const dLon = (b.lon - a.lon) * rad;
+    const s1 = Math.sin(dLat / 2);
+    const s2 = Math.sin(dLon / 2);
+    const h = s1 * s1 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * s2 * s2;
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+
+  /* ---- GPX ---- */
+  function gpxSegments(text) {
+    const segs = [];
+    const re = /<trkseg\b[^>]*>([\s\S]*?)<\/trkseg>/gi;
+    let m;
+    while ((m = re.exec(text))) segs.push(m[1]);
+    if (segs.length === 0) segs.push(text);
+    return segs;
+  }
+  function gpxPoints(block) {
+    const pts = [];
+    const re = /<trkpt\b([^>]*)>([\s\S]*?)<\/trkpt>/gi;
+    let m;
+    while ((m = re.exec(block))) {
+      const lat = Number(xmlAttr(m[1], "lat"));
+      const lon = Number(xmlAttr(m[1], "lon"));
+      if (!isFinite(lat) || !isFinite(lon)) continue;
+      pts.push({ lat, lon, time: xmlTagText(m[2], "time") });
+    }
+    return pts;
+  }
+
+  function parseGpxWorkout(text) {
+    const segs = gpxSegments(text);
+    let km = 0;
+    const times = [];
+    let firstPoint = null, lastPoint = null, pointCount = 0;
+    for (let i = 0; i < segs.length; i++) {
+      const pts = gpxPoints(segs[i]);
+      for (let j = 0; j < pts.length; j++) {
+        const p = pts[j];
+        if (!firstPoint) firstPoint = p;
+        if (lastPoint) km += haversineKm(lastPoint, p);
+        lastPoint = p;
+        pointCount += 1;
+        if (p.time) times.push(p.time);
+      }
+    }
+    const head = text.slice(0, 12000);
+    const name = xmlTagText(head, "name") || xmlTagText((text.match(/<trk\b[^>]*>[\s\S]*?<\/trk>/i) || [""])[0], "name");
+    const typeRaw = xmlTagText((text.match(/<trk\b[^>]*>[\s\S]*?<\/trk>/i) || [""])[0], "type") || xmlTagText(head, "type");
+    const info = typeRaw ? sportFromType(typeRaw) : { sport: "running", customSport: "" };
+    let startMs = 0, endMs = 0;
+    if (times.length > 0) {
+      const a = parseDateCell(times[0]);
+      const b = parseDateCell(times[times.length - 1]);
+      if (a) startMs = a.ms;
+      if (b) endMs = b.ms;
+    }
+    if (!startMs) {
+      const meta = (text.match(/<metadata\b[^>]*>([\s\S]*?)<\/metadata>/i) || [])[1] || "";
+      const mt = parseDateCell(xmlTagText(meta, "time"));
+      if (mt) startMs = mt.ms;
+    }
+    const windowSec = startMs && endMs > startMs ? Math.round((endMs - startMs) / 1000) : 0;
+    const kmR = round2(km);
+    const item = {
+      id: `gpx-${startMs ? Math.round(startMs / 1000) : `n${pointCount}-${Math.round(kmR * 100)}`}`,
+      status: "done",
+      sport: info.sport,
+      customSport: info.customSport,
+      date: startMs ? kstDateStr(startMs) : "",
+      timeFrom: startMs ? kstTimeStr(startMs) : "",
+      timeTo: startMs && windowSec > 0 ? kstTimeStr(endMs) : "",
+      time: "",
+      duration: windowSec > 0 ? Math.max(1, Math.round(windowSec / 60)) : 0,
+      distance: info.sport === "running" ? kmR : 0,
+      pace: info.sport === "running" ? paceTextFrom(windowSec, kmR) : "",
+      matches: [],
+      sets: [],
+      place: "",
+      intensity: "",
+      memo: name || "",
+      createdAt: startMs || 0
+    };
+    item.time = item.timeTo ? `${item.timeFrom}~${item.timeTo}` : item.timeFrom;
+    return { label: "GPX", items: [item] };
+  }
+
+  /* ---- TCX ---- */
+  function parseTcxWorkout(text) {
+    const activity = (text.match(/<Activity\b([^>]*)>([\s\S]*?)<\/Activity>/i) || []);
+    const actAttrs = activity[1] || "";
+    const actBody = activity[2] || text;
+    const sportRaw = xmlAttr(actAttrs, "Sport") || xmlTagText(actBody, "Sport");
+    const info = sportRaw ? sportFromType(sportRaw) : { sport: "running", customSport: "" };
+    const name = xmlTagText(actBody, "Notes") || "";
+    let startMs = 0, endMs = 0, secs = 0, meters = 0, kmFromTrack = 0;
+    const tpRe = /<Trackpoint\b[^>]*>([\s\S]*?)<\/Trackpoint>/gi;
+    let m, prev = null;
+    while ((m = tpRe.exec(actBody))) {
+      const body = m[1];
+      const t = parseDateCell(xmlTagText(body, "Time"));
+      if (t) {
+        if (!startMs) startMs = t.ms;
+        endMs = t.ms;
+      }
+      const lat = Number(xmlTagText(body, "LatitudeDegrees"));
+      const lon = Number(xmlTagText(body, "LongitudeDegrees"));
+      if (isFinite(lat) && isFinite(lon) && lat !== 0 && lon !== 0) {
+        const p = { lat, lon };
+        if (prev) kmFromTrack += haversineKm(prev, p);
+        prev = p;
+      }
+    }
+    const lapRe = /<Lap\b[^>]*>([\s\S]*?)<\/Lap>/gi;
+    while ((m = lapRe.exec(actBody))) {
+      secs += Number(xmlTagText(m[1], "TotalTimeSeconds")) || 0;
+      meters += Number(xmlTagText(m[1], "DistanceMeters")) || 0;
+    }
+    const idSeen = (actBody.match(/<Id>\s*([^<]+?)\s*<\/Id>/i) || [])[1] || "";
+    const idDate = parseDateCell(idSeen);
+    if (!startMs && idDate) startMs = idDate.ms;
+    if (!endMs && startMs && secs > 0) endMs = startMs + secs * 1000;
+    const windowSec = secs > 0 ? Math.round(secs) : (startMs && endMs > startMs ? Math.round((endMs - startMs) / 1000) : 0);
+    const km = round2(meters > 0 ? meters / 1000 : kmFromTrack);
+    const item = {
+      id: `tcx-${startMs ? Math.round(startMs / 1000) : `n${Math.round(km * 100)}-${windowSec}`}`,
+      status: "done",
+      sport: info.sport,
+      customSport: info.customSport,
+      date: startMs ? kstDateStr(startMs) : "",
+      timeFrom: startMs ? kstTimeStr(startMs) : "",
+      timeTo: startMs && windowSec > 0 && endMs ? kstTimeStr(endMs) : "",
+      time: "",
+      duration: windowSec > 0 ? Math.max(1, Math.round(windowSec / 60)) : 0,
+      distance: info.sport === "running" ? km : 0,
+      pace: info.sport === "running" ? paceTextFrom(windowSec, km) : "",
+      matches: [],
+      sets: [],
+      place: "",
+      intensity: "",
+      memo: name,
+      createdAt: startMs || 0
+    };
+    item.time = item.timeTo ? `${item.timeFrom}~${item.timeTo}` : item.timeFrom;
+    return { label: "TCX", items: [item] };
+  }
+
+  /* ---- 형식 판별 ---- */
+  function detectImportKind(name, text) {
+    const lower = String(name || "").toLowerCase();
+    const ext = (lower.match(/\.([a-z0-9]+)$/) || [])[1] || "";
+    const body = String(text == null ? "" : text).replace(/^\uFEFF/, "").replace(/^\s+/, "");
+    const head = body.slice(0, 20000);
+    if (ext === "json") return "json";
+    if (ext === "gpx") return "gpx";
+    if (ext === "tcx") return "tcx";
+    if (ext === "csv" || ext === "tsv") return "csv";
+    if (body.charAt(0) === "{" || body.charAt(0) === "[") return "json";
+    if (/<gpx[\s>]/i.test(head)) return "gpx";
+    if (/<TrainingCenterDatabase[\s>]/i.test(head)) return "tcx";
+    if (/<trkpt[\s>]/i.test(head)) return "gpx";
+    if (/<Trackpoint[\s>]/i.test(head)) return "tcx";
+    const firstLines = head.split(/\r?\n/).slice(0, 3).join("\n");
+    if (firstLines.indexOf(",") >= 0 && /(activity|date|distance|type|time|날짜|거리|종목|운동|시간)/i.test(firstLines)) return "csv";
+    return "";
+  }
+
+  /*
+   * 파일 하나 → { label: "스트라바 CSV" | "가민 CSV" | "GPX" | "TCX" | "JSON", items: [...], error: "" }
+   * error: "" | "unknown" | "broken" | "empty"
+   */
+  function parseWorkoutFile(name, text) {
+    const kind = detectImportKind(name, text);
+    if (!kind) return { label: "파일", items: [], error: "unknown" };
+    if (kind === "json") {
+      let list = null;
+      try {
+        const data = JSON.parse(String(text || ""));
+        list = Array.isArray(data) ? data : (data && Array.isArray(data.items) ? data.items : null);
+      } catch (err) {
+        return { label: "JSON", items: [], error: "broken" };
+      }
+      if (!list) return { label: "JSON", items: [], error: "broken" };
+      const items = list.map(normalizeItem).filter(Boolean);
+      return { label: "JSON", items, error: items.length ? "" : "empty" };
+    }
+    if (kind === "csv") {
+      const parsed = parseCsvWorkouts(text);
+      if (!parsed) return { label: "CSV", items: [], error: "broken" };
+      return { label: parsed.label, items: parsed.items, error: parsed.items.length ? "" : "empty" };
+    }
+    if (kind === "gpx") {
+      const parsed = parseGpxWorkout(text);
+      const items = parsed.items.filter((x) => x && x.date);
+      return { label: "GPX", items, error: items.length ? "" : "empty" };
+    }
+    if (kind === "tcx") {
+      const parsed = parseTcxWorkout(text);
+      const items = parsed.items.filter((x) => x && x.date);
+      return { label: "TCX", items, error: items.length ? "" : "empty" };
+    }
+    return { label: "파일", items: [], error: "unknown" };
+  }
+
+  function importErrorMessage(res) {
+    if (res.error === "unknown") {
+      return "파일을 읽지 못했어요. JSON 백업 파일이나 스트라바·가민 CSV, GPX·TCX 파일인지 확인해 주세요.";
+    }
+    if (res.error === "broken") {
+      return `${res.label} 파일을 읽지 못했어요. 파일이 손상되지 않았는지 확인해 주세요.`;
+    }
+    if (res.error === "empty") {
+      return `${res.label}에서 운동 기록을 찾지 못했어요.`;
+    }
+    return "";
+  }
+
+  /* 브라우저에서 고른 파일 하나를 형식에 맞춰 읽어 지금 기록에 합친다. */
+  function importWorkoutFile(file) {
+    const fileName = String((file && file.name) || "");
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = parseWorkoutFile(fileName, String(reader.result || ""));
+      if (res.error) {
+        alert(importErrorMessage(res));
+        return;
+      }
+      const cleaned = res.items;
+      const current = loadAllItems();
+      const ok = window.confirm(
+        `${res.label} 파일에서 ${cleaned.length}건을 불러옵니다.\n` +
+        `지금 있는 ${current.length}건에 합쳐지고, 같은 기록(id)은 불러온 내용으로 바뀝니다.\n\n계속할까요?`
+      );
+      if (!ok) return;
+      const map = new Map(current.map((x) => [x.id, x]));
+      cleaned.forEach((x) => map.set(x.id, x));
+      const merged = Array.from(map.values());
+      try {
+        writeStore(merged);
+      } catch (err) {
+        return;
+      }
+      state.items = merged;
+      const dates = merged.map((x) => x.date).filter(Boolean).sort();
+      if (dates.length > 0) {
+        const last = dates[dates.length - 1];
+        const [ny, nm] = last.split("-").map(Number);
+        state.calYear = ny;
+        state.calMonth = nm - 1;
+        state.selectedDate = last;
+      }
+      render();
+      showToast(`${res.label}에서 ${cleaned.length}건을 불러왔어요 (총 ${merged.length}건)`);
+    };
+    reader.onerror = () => alert("파일을 읽지 못했어요.");
+    reader.readAsText(file);
+  }
+
+  function filterByPeriod(items) {
+    if (state.period === "all") return items;
+    const n = new Date();
+    if (state.period === "month") {
+      const ym = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}`;
+      return items.filter((w) => (w.date || "").startsWith(ym));
+    }
+    const cutoff = new Date(n.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const cutoffStr = cutoff.toISOString().slice(0, 10);
+    return items.filter((w) => (w.date || "") >= cutoffStr);
+  }
+
+  function formatDuration(mins) {
+    if (!mins) return "0분";
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    if (h === 0) return `${m}분`;
+    if (m === 0) return `${h}시간`;
+    return `${h}시간 ${m}분`;
+  }
+
+  function durShort(mins) {
+    const m = Number(mins) || 0;
+    if (!m) return "";
+    if (m < 60) return `${m}m`;
+    const h = m / 60;
+    return `${Number(h.toFixed(h % 1 === 0 ? 0 : 1))}h`;
+  }
+
+  function formatPace(mins, km) {
+    if (!mins || !km || km <= 0) return "";
+    return formatSecondsPerKm((mins * 60) / km);
+  }
+
+  function formatSecondsPerKm(secPerKm) {
+    if (!secPerKm || secPerKm <= 0) return "";
+    const rounded = Math.round(secPerKm);
+    const pMin = Math.floor(rounded / 60);
+    const pSec = rounded % 60;
+    return `${pMin}'${String(pSec).padStart(2, "0")}"/km`;
+  }
+
+  function parsePaceSeconds(paceStr) {
+    const s = String(paceStr || "").trim().replace(/\/km$/i, "");
+    if (!s) return 0;
+    const m = s.match(/^(\d+)\s*[':분]\s*(\d{1,2})/);
+    if (m) return Number(m[1]) * 60 + Number(m[2]);
+    const minOnly = s.match(/^(\d+(?:\.\d+)?)$/);
+    if (minOnly) return Math.round(Number(minOnly[1]) * 60);
+    return 0;
+  }
+
+  function normalizePaceDisplay(paceStr, mins, km) {
+    const p = String(paceStr || "").trim();
+    if (p) {
+      return p.includes("/km") ? p : `${p}/km`;
+    }
+    return formatPace(mins, km);
+  }
+
+  function getItemMatches(w) {
+    if (Array.isArray(w.matches) && w.matches.length > 0) return w.matches;
+    if (w.result || w.score) return [{ opponent: "", result: w.result || "", score: w.score || "" }];
+    return [];
+  }
+
+  function getItemSets(w) {
+    return Array.isArray(w.sets) ? w.sets : [];
+  }
+
+  // 세트 기록을 한 줄로: "벤치프레스 · 4세트" / "벤치프레스 외 1종 · 4세트" / "턱걸이 · 2세트 (맨몸)"
+  function setSummaryText(w) {
+    const sets = getItemSets(w);
+    if (sets.length === 0) return "";
+    const names = [];
+    sets.forEach((s) => {
+      const name = String(s.exercise || "").trim();
+      if (name && names.indexOf(name) === -1) names.push(name);
+    });
+    // 맨몸 세트는 무게가 없으니 '0kg' 대신 (맨몸)으로 알려 준다.
+    const bwText = sets.every((s) => s && s.bodyweight) ? " (맨몸)" : "";
+    const countText = `${sets.length}세트`;
+    if (names.length === 0) return `${countText}${bwText}`;
+    if (names.length === 1) return `${names[0]} · ${countText}${bwText}`;
+    return `${names[0]} 외 ${names.length - 1}종 · ${countText}${bwText}`;
+  }
+
+  function totalSetCount(items) {
+    return items.reduce((acc, w) => acc + getItemSets(w).length, 0);
+  }
+
+  function formatTimeRange(w) {
+    if (w.timeFrom && w.timeTo) return `${w.timeFrom}~${w.timeTo}`;
+    if (w.timeFrom) return w.timeFrom;
+    return w.time || "";
+  }
+
+  function getMatchResult(m) {
+    const ms = String(m.myScore ?? "").trim();
+    const os = String(m.oppScore ?? "").trim();
+    if (ms !== "" && os !== "" && !Number.isNaN(Number(ms)) && !Number.isNaN(Number(os))) {
+      const mn = Number(ms);
+      const on = Number(os);
+      return mn > on ? "win" : (mn < on ? "loss" : "draw");
+    }
+    return m.result || "";
+  }
+
+  function matchScoreText(m) {
+    const a = String(m.myScore ?? "").trim();
+    const b = String(m.oppScore ?? "").trim();
+    if (a !== "" && b !== "" && !Number.isNaN(Number(a)) && !Number.isNaN(Number(b))) return `${a}:${b}`;
+    if (m.score) return String(m.score);
+    return "vs";
+  }
+
+  function matchTagList(w) {
+    return getItemMatches(w).map((m) => {
+      const res = getMatchResult(m);
+      const teams = [m.myTeam, m.opponent].filter(Boolean).join(" vs ");
+      const label = `${escapeHtml(matchScoreText(m))}${res ? " " + RES_LABEL[res] : ""}`;
+      return `<span class="tag ${res || "draw"}"${teams ? ` title="${escapeHtml(teams)}"` : ""}>${label}</span>`;
+    }).join("");
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function sportShortLabel(w) {
+    if (w.sport === "other" && w.customSport) return w.customSport.slice(0, 2);
+    return SPORT_SHORT[w.sport] || "기타";
+  }
+
+  function sportFullLabel(w) {
+    const sp = sportMap[w.sport] || sportMap.other;
+    return w.sport === "other" && w.customSport ? w.customSport : sp.name;
+  }
+
+  // 요가 목록 표기: '빈야사 · 코어, 골반·하체' — 고른 항목만 남긴다.
+  function yogaTagText(w) {
+    const style = String(w.yogaStyle || "").trim();
+    const focus = (Array.isArray(w.yogaFocus) ? w.yogaFocus : []).filter(Boolean);
+    return [style, focus.length ? focus.join(", ") : ""].filter(Boolean).join(" · ");
+  }
+
+  /* ---------------- Calendar ---------------- */
+  function sportCalEmoji(w) {
+    const sp = sportMap[w.sport] || sportMap.other;
+    return sp.emoji || "💪";
+  }
+
+  // 달력 칸에 들어갈 총 전적. 0인 항목은 빼고 띄어쓰기 없이 붙인다. (3승1패 / 2승 / 1승1무1패)
+  function matchRecordShort(matches) {
+    let wins = 0, losses = 0, draws = 0;
+    matches.forEach((m) => {
+      const res = getMatchResult(m);
+      if (res === "win") wins++;
+      else if (res === "loss") losses++;
+      else if (res === "draw") draws++;
+    });
+    if (wins + losses + draws === 0) return "";
+    return [wins ? `${wins}승` : "", draws ? `${draws}무` : "", losses ? `${losses}패` : ""].join("");
+  }
+
+  function calEventText(w) {
+    const mark = sportCalEmoji(w);
+    if (w.status === "plan") return { text: `${mark} 예정`, plan: true };
+    // 헬스는 세트 수 대신 운동 시간을 보여 준다. (아래 시간 표기로 내려간다)
+    if (w.sport === "running") {
+      const km = Number(w.distance) || 0;
+      if (km > 0) return { text: `${mark} ${Number(km.toFixed(2))}km`, plan: false };
+    }
+    if (w.sport === "tennis" || w.sport === "badminton") {
+      const rec = matchRecordShort(getItemMatches(w));
+      if (rec) return { text: `${mark} ${rec}`, plan: false };
+    }
+    if (w.sport === "soccer") {
+      const ms = getItemMatches(w);
+      if (ms.length) {
+        const txt = matchScoreText(ms[0]);
+        if (txt && txt !== "vs") return { text: `${mark} ${txt}`, plan: false };
+      }
+    }
+    const d = durShort(w.duration);
+    return { text: d ? `${mark} ${d}` : mark, plan: false };
+  }
+
+  function renderCalendar(all) {
+    const y = state.calYear;
+    const m = state.calMonth;
+    document.getElementById("calMonthTitle").textContent = `${String(y).slice(2)}년 ${m + 1}월`;
+    const rangeEl = document.getElementById("monthRangeText");
+    if (rangeEl) {
+      const lastDay = new Date(y, m + 1, 0).getDate();
+      rangeEl.textContent = `${m + 1}월 1일 - ${m + 1}월 ${lastDay}일`;
+    }
+
+    const byDate = {};
+    all.forEach((w) => {
+      if (!w.date) return;
+      if (!byDate[w.date]) byDate[w.date] = [];
+      byDate[w.date].push(w);
+    });
+    Object.keys(byDate).forEach((k) => {
+      byDate[k].sort((a, b) => {
+        if (a.status !== b.status) return a.status === "plan" ? 1 : -1;
+        return (b.createdAt || 0) - (a.createdAt || 0);
+      });
+    });
+
+    const firstDay = new Date(y, m, 1).getDay();
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+    const prevMonthDays = new Date(y, m, 0).getDate();
+    const today = todayStr();
+
+    const cells = [];
+    for (let i = firstDay - 1; i >= 0; i--) {
+      const day = prevMonthDays - i;
+      const pm = m === 0 ? 11 : m - 1;
+      const py = m === 0 ? y - 1 : y;
+      cells.push({ date: fmtDateStr(py, pm, day), day, outside: true });
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      cells.push({ date: fmtDateStr(y, m, d), day: d, outside: false });
+    }
+    const rem = (7 - (cells.length % 7)) % 7;
+    for (let d = 1; d <= rem; d++) {
+      const nm = m === 11 ? 0 : m + 1;
+      const ny = m === 11 ? y + 1 : y;
+      cells.push({ date: fmtDateStr(ny, nm, d), day: d, outside: true });
+    }
+
+    const selectedIndex = cells.findIndex((c) => c.date === state.selectedDate);
+    const activeRow = selectedIndex >= 0 ? Math.floor(selectedIndex / 7) : -1;
+
+    const calGrid = document.getElementById("calGrid");
+    calGrid.innerHTML = cells.map((c, i) => {
+      const items = byDate[c.date] || [];
+      const eventHtml = (w) => {
+        const sp = sportMap[w.sport] || sportMap.other;
+        const ev = calEventText(w);
+        const color = ev.plan ? "var(--accent)" : sp.color;
+        return `<span class="cal-ev${ev.plan ? " plan" : ""}" style="--c:${color}">${escapeHtml(ev.text)}</span>`;
+      };
+      let evs = "";
+      let more = "";
+      if (items.length > 2) {
+        evs = eventHtml(items[0]);
+        more = `<span class="cal-more">+${items.length - 1}</span>`;
+      } else {
+        evs = items.map(eventHtml).join("");
+      }
+
+      const cls = [
+        "cal-cell",
+        c.outside ? "outside" : "",
+        c.date === today ? "today" : "",
+        c.date === state.selectedDate ? "selected" : "",
+        (activeRow >= 0 && Math.floor(i / 7) === activeRow) ? "week-active" : ""
+      ].filter(Boolean).join(" ");
+
+      return `
+        <button class="${cls}" type="button" data-cal-date="${c.date}" aria-label="${c.date}">
+          <span class="cal-day"><span class="cal-day-num">${c.day}</span></span>
+          <span class="cal-evs">${evs}${more}</span>
+        </button>
+      `;
+    }).join("");
+
+    calGrid.querySelectorAll("[data-cal-date]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.selectedDate = btn.dataset.calDate;
+        const [ny, nm] = state.selectedDate.split("-").map(Number);
+        state.calYear = ny;
+        state.calMonth = nm - 1;
+        render();
+      });
+    });
+
+    // Day agenda
+    const selItems = byDate[state.selectedDate] || [];
+    const dParts = state.selectedDate.split("-").map(Number);
+    const isToday = state.selectedDate === today;
+    const wd = WEEKDAY_KO[new Date(dParts[0], dParts[1] - 1, dParts[2]).getDay()];
+    document.getElementById("dayAgendaTitle").textContent =
+      `${dParts[1]}월 ${dParts[2]}일 (${wd})${isToday ? " · 오늘" : ""} · ${selItems.length}건`;
+
+    const dayItemsEl = document.getElementById("dayItems");
+    // 목록을 다시 그릴 때는 행이 모두 닫힌 상태로 시작한다.
+    state.swipeOpenId = null;
+    if (selItems.length === 0) {
+      dayItemsEl.innerHTML = `<div class="day-empty">이 날 등록된 운동 일정이나 기록이 없어요.</div>`;
+    } else {
+      dayItemsEl.innerHTML = selItems.map((w) => entryHtml(w, true, false)).join("");
+    }
+  }
+
+  /* ---------------- Entry rows ---------------- */
+  function entryHtml(w, swipeable, showMemo) {
+    const sp = sportMap[w.sport] || sportMap.other;
+    const label = sportFullLabel(w);
+    const isPlan = w.status === "plan";
+    const tRange = formatTimeRange(w);
+    const tags = [];
+
+    if (isPlan) tags.push(`<span class="tag plan">예정</span>`);
+    if (!isPlan) tags.push(matchTagList(w));
+    if (!isPlan && w.sport === "running") {
+      const pace = normalizePaceDisplay(w.pace, Number(w.duration), Number(w.distance));
+      if (pace) tags.push(`<span class="tag">${escapeHtml(pace)}</span>`);
+    }
+    if (!isPlan && w.sport === "fitness") {
+      const setSum = setSummaryText(w);
+      if (setSum) tags.push(`<span class="tag">${escapeHtml(setSum)}</span>`);
+    }
+    if (!isPlan && w.sport === "yoga") {
+      const yogaTag = yogaTagText(w);
+      if (yogaTag) tags.push(`<span class="tag">${escapeHtml(yogaTag)}</span>`);
+    }
+
+    let val = "";
+    let sub = "";
+    if (isPlan) {
+      val = tRange || "시간 미정";
+    } else if (w.sport === "running" && Number(w.distance) > 0) {
+      val = `${Number(Number(w.distance).toFixed(2))}km`;
+      sub = formatDuration(Number(w.duration) || 0);
+    } else {
+      val = formatDuration(Number(w.duration) || 0);
+      sub = tRange;
+    }
+
+    const memoHtml = (showMemo && w.memo)
+      ? `<p class="entry-memo">${escapeHtml(w.memo)}</p>`
+      : "";
+
+    const sideAction = isPlan
+      ? `<button class="mini-done" type="button" data-complete="${escapeHtml(w.id)}">완료</button>`
+      : "";
+
+    const row = `
+      <div class="entry" data-open="${escapeHtml(w.id)}" role="button" tabindex="0" style="--s:${sp.soft}">
+        <span class="entry-ico" aria-hidden="true">${sp.emoji}</span>
+        <div class="entry-main">
+          <div class="entry-title">${escapeHtml(label)}${w.place ? `<span class="entry-place"> · ${escapeHtml(w.place)}</span>` : ""}</div>
+          ${tags.length ? `<div class="entry-tags">${tags.join("")}</div>` : ""}
+          ${memoHtml}
+        </div>
+        <div class="entry-side">
+          <span class="entry-val">${escapeHtml(val)}</span>
+          ${sub ? `<span class="entry-sub">${escapeHtml(sub)}</span>` : ""}
+          ${sideAction}
+        </div>
+      </div>
+    `;
+
+    if (!swipeable) return row;
+    return `
+      <div class="swipe-wrap" data-swipe-id="${escapeHtml(w.id)}">
+        <button class="swipe-del" type="button" data-swipe-delete="${escapeHtml(w.id)}" aria-label="삭제" title="삭제"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /></svg></button>
+        ${row}
+      </div>
+    `;
+  }
+
+  /* ---------------- Month summary bar ---------------- */
+  function renderMonthBar(all) {
+    const ym = `${state.calYear}-${String(state.calMonth + 1).padStart(2, "0")}`;
+    const done = all.filter((w) => w.status !== "plan" && (w.date || "").startsWith(ym));
+    const mins = done.reduce((a, w) => a + (Number(w.duration) || 0), 0);
+    const km = done.filter((w) => w.sport === "running").reduce((a, w) => a + (Number(w.distance) || 0), 0);
+    const setText = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = v;
+    };
+    setText("barSessions", String(done.length));
+    setText("barTime", mins >= 60 ? `${Number((mins / 60).toFixed(1))}시간` : `${mins}분`);
+    setText("barDist", String(Number(km.toFixed(2))));
+    const barDistEl = document.getElementById("barDist");
+    if (barDistEl) barDistEl.classList.toggle("zero", !(km > 0));
+  }
+
+  /* ---------------- Views ---------------- */
+  function applyView() {
+    const v = state.view;
+    document.querySelectorAll("[data-view-section]").forEach((el) => {
+      el.hidden = el.dataset.viewSection !== v;
+    });
+    document.querySelectorAll(".nav-btn[data-nav]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.nav === v);
+    });
+    const monthRow = document.getElementById("monthRow");
+    if (monthRow) monthRow.hidden = v !== "calendar";
+  }
+
+  function goView(v) {
+    state.view = v;
+    applyView();
+    window.scrollTo(0, 0);
+  }
+
+  /* ---------------- Render ---------------- */
+  function render() {
+    const all = loadAllItems();
+    const dataCountEl = document.getElementById("dataCount");
+    if (dataCountEl) dataCountEl.textContent = `${all.length}건 저장됨`;
+
+    applyView();
+    renderCalendar(all);
+    renderMonthBar(all);
+
+    const logs = all
+      .filter((w) => w.status !== "plan")
+      .sort((a, b) => {
+        if (a.date !== b.date) return b.date.localeCompare(a.date);
+        return (b.createdAt || 0) - (a.createdAt || 0);
+      });
+
+    const periodLogs = filterByPeriod(logs);
+
+    // Hero stats (completed logs only)
+    const totalSessions = periodLogs.length;
+    const totalMins = periodLogs.reduce((acc, w) => acc + (Number(w.duration) || 0), 0);
+    const totalKm = periodLogs
+      .filter((w) => w.sport === "running")
+      .reduce((acc, w) => acc + (Number(w.distance) || 0), 0);
+
+    document.getElementById("totalSessions").textContent = totalSessions;
+    if (totalMins >= 60) {
+      document.getElementById("totalTime").textContent = (totalMins / 60).toFixed(1).replace(/\.0$/, "");
+      document.getElementById("totalTimeUnit").textContent = "시간";
+    } else {
+      document.getElementById("totalTime").textContent = totalMins;
+      document.getElementById("totalTimeUnit").textContent = "분";
+    }
+    document.getElementById("totalDist").textContent = Number(totalKm.toFixed(2));
+    const totalDistBox = document.getElementById("totalDistBox");
+    if (totalDistBox) totalDistBox.classList.toggle("zero", !(totalKm > 0));
+
+    // Distribution bar
+    const distBar = document.getElementById("distBar");
+    if (totalSessions === 0) {
+      distBar.innerHTML = "";
+    } else {
+      distBar.innerHTML = SPORTS.map((sp) => {
+        const cnt = periodLogs.filter((w) => w.sport === sp.id).length;
+        if (!cnt) return "";
+        const pct = ((cnt / totalSessions) * 100).toFixed(1);
+        return `<div class="dist-seg" style="width:${pct}%;background:${sp.color};"></div>`;
+      }).join("");
+    }
+
+    // Sport summary grid: 기록이 많은 종목이 앞으로, 0회는 뒤로 (동률은 기본 순서)
+    const cntBySport = {};
+    periodLogs.forEach((w) => { cntBySport[w.sport] = (cntBySport[w.sport] || 0) + 1; });
+    const orderedSports = SPORTS.slice().sort((a, b) => {
+      const ca = cntBySport[a.id] || 0;
+      const cb = cntBySport[b.id] || 0;
+      if (ca !== cb) return cb - ca;
+      return SPORTS.indexOf(a) - SPORTS.indexOf(b);
+    });
+    const sportGrid = document.getElementById("sportGrid");
+    sportGrid.innerHTML = orderedSports.map((sp) => {
+      const items = periodLogs.filter((w) => w.sport === sp.id);
+      const cnt = items.length;
+      const mins = items.reduce((a, w) => a + (Number(w.duration) || 0), 0);
+      const km = items.reduce((a, w) => a + (Number(w.distance) || 0), 0);
+      const lastDate = items.length ? items[0].date.slice(5).replace("-", "/") : "-";
+      const isSelected = state.filterSport === sp.id;
+      let detail = cnt ? `<strong>${formatDuration(mins)}</strong> · 최근 ${lastDate}` : "아직 기록 없음";
+      if (sp.id === "running" && km > 0) {
+        let runSecSum = 0;
+        let runKmSum = 0;
+        items.forEach((w) => {
+          const d = Number(w.distance) || 0;
+          if (d <= 0) return;
+          const pSec = parsePaceSeconds(w.pace);
+          if (pSec > 0) {
+            runSecSum += pSec * d;
+            runKmSum += d;
+          } else if (Number(w.duration) > 0) {
+            runSecSum += Number(w.duration) * 60;
+            runKmSum += d;
+          }
+        });
+        const avgPace = runKmSum > 0 ? formatSecondsPerKm(runSecSum / runKmSum) : "";
+        detail = `<strong>${Number(km.toFixed(2))}km</strong>${avgPace ? ` · ${avgPace}` : ` · ${formatDuration(mins)}`}`;
+      } else if ((sp.id === "tennis" || sp.id === "badminton" || sp.id === "soccer") && cnt > 0) {
+        let wins = 0, losses = 0, draws = 0;
+        items.forEach((w) => {
+          getItemMatches(w).forEach((m) => {
+            const res = getMatchResult(m);
+            if (res === "win") wins++;
+            else if (res === "loss") losses++;
+            else if (res === "draw") draws++;
+          });
+        });
+        const totalMatches = wins + losses + draws;
+        if (totalMatches > 0) {
+          const rec = [`${wins}승`, draws ? `${draws}무` : "", `${losses}패`].filter(Boolean).join(" ");
+          const winRate = Math.round((wins / totalMatches) * 100);
+          detail = `<strong>${rec}</strong> (${winRate}%) · ${formatDuration(mins)}`;
+        }
+      } else if (sp.id === "fitness" && cnt > 0) {
+        const setCount = totalSetCount(items);
+        if (setCount > 0) detail = `<strong>${setCount}세트</strong> · ${formatDuration(mins)}`;
+      }
+      return `
+        <button class="sport-card ${isSelected ? "selected" : ""}${cnt === 0 ? " is-zero" : ""}" type="button" data-sport="${sp.id}" style="--sport-color:${sp.color};--sport-soft:${sp.soft};">
+          <div class="sport-card-top">
+            <span class="sport-card-name">${sp.emoji} ${sp.name}</span>
+            <span class="sport-card-cnt">${cnt}회</span>
+          </div>
+          <div class="sport-card-meta">${detail}</div>
+        </button>
+      `;
+    }).join("");
+
+    sportGrid.querySelectorAll(".sport-card").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sp = btn.dataset.sport;
+        state.filterSport = state.filterSport === sp ? "all" : sp;
+        state.view = "all";
+        render();
+        window.scrollTo(0, 0);
+      });
+    });
+
+    // Filter strip
+    const allSorted = [...all].sort((a, b) => {
+      if (a.date !== b.date) return b.date.localeCompare(a.date);
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+    const periodAll = filterByPeriod(allSorted);
+
+    // 전체 칩은 맨 앞 고정, 종목 칩은 지금 기간 안 기록이 많은 순서로 (동률은 기본 순서)
+    const filterStrip = document.getElementById("filterStrip");
+    const countBySport = {};
+    periodAll.forEach((w) => { countBySport[w.sport] = (countBySport[w.sport] || 0) + 1; });
+    const chips = [
+      { id: "all", name: "전체", emoji: "📋" },
+      ...SPORTS
+        .map((sp, idx) => ({ sp, idx, cnt: countBySport[sp.id] || 0 }))
+        .sort((a, b) => (b.cnt - a.cnt) || (a.idx - b.idx))
+        .map((x) => x.sp)
+    ];
+    filterStrip.innerHTML = chips.map((c) => {
+      const cnt = c.id === "all" ? periodAll.length : (countBySport[c.id] || 0);
+      return `<button class="filter-chip ${state.filterSport === c.id ? "active" : ""}" type="button" data-filter="${c.id}">${c.emoji} ${c.name} ${cnt}</button>`;
+    }).join("");
+
+    filterStrip.querySelectorAll(".filter-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.filterSport = btn.dataset.filter;
+        render();
+      });
+    });
+
+    // Filtered log & plan list
+    let filtered = periodAll;
+    if (state.filterSport !== "all") {
+      filtered = filtered.filter((w) => w.sport === state.filterSport);
+    }
+    if (state.search.trim()) {
+      const q = state.search.trim().toLowerCase();
+      filtered = filtered.filter((w) => {
+        const matchFields = getItemMatches(w).flatMap((m) => [m.myTeam, m.opponent, m.score]);
+        const setFields = getItemSets(w).map((s) => s.exercise);
+        return [w.memo, w.place, w.score, w.customSport, w.yogaStyle, ...(Array.isArray(w.yogaFocus) ? w.yogaFocus : []), sportMap[w.sport]?.name, ...matchFields, ...setFields]
+          .filter(Boolean)
+          .some((v) => String(v).toLowerCase().includes(q));
+      });
+    }
+
+    const logList = document.getElementById("logList");
+    if (filtered.length === 0) {
+      logList.innerHTML = `
+        <div class="empty-state">
+          <strong>${all.length === 0 ? "빈 기록장으로 시작합니다" : "아직 표시할 운동 기록이 없어요"}</strong>
+          ${all.length === 0
+            ? "아래 ＋ 버튼으로 첫 운동을 남겨 보세요. 기록은 이 브라우저에 저장됩니다."
+            : "다른 종목을 고르거나 검색어를 지워 보세요."}
+        </div>
+      `;
+    } else {
+      const dates = [];
+      const grouped = new Map();
+      filtered.forEach((w) => {
+        const d = w.date || "날짜 없음";
+        if (!grouped.has(d)) {
+          grouped.set(d, []);
+          dates.push(d);
+        }
+        grouped.get(d).push(w);
+      });
+
+      logList.innerHTML = dates.map((d) => {
+        const rows = grouped.get(d);
+        let head = d;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+          const [yy, mm, dd] = d.split("-").map(Number);
+          head = `${mm}월 ${dd}일 (${WEEKDAY_KO[new Date(yy, mm - 1, dd).getDay()]})`;
+        }
+        return `
+          <div class="list-day">
+            <div class="list-day-head">
+              <span>${escapeHtml(head)}</span>
+              <span class="cnt">${rows.length}건</span>
+            </div>
+            <div class="list-day-rows">${rows.map((w) => entryHtml(w, true, true)).join("")}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    bindEntryActions();
+  }
+
+  function bindEntryActions() {
+    document.querySelectorAll("[data-open]").forEach((el) => {
+      el.addEventListener("click", () => openEditSheet(el.dataset.open));
+    });
+    document.querySelectorAll("[data-complete]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        if (e && e.stopPropagation) e.stopPropagation();
+        openEditSheet(btn.dataset.complete, true);
+      });
+    });
+  }
+
+  /* ---------------- Calendar nav ---------------- */
+  // 달 이동: 화살표 버튼과 달력 좌우 스와이프가 같이 쓴다.
+  function shiftMonth(delta) {
+    let m = state.calMonth + delta;
+    if (m < 0) { state.calYear--; m = 11; }
+    if (m > 11) { state.calYear++; m = 0; }
+    state.calMonth = m;
+    render();
+  }
+
+  // 달력 좌우 스와이프: 오른쪽으로 밀면 이전 달, 왼쪽으로 밀면 다음 달.
+  // 세로 스크롤(|dy|가 더 큼)과 날짜 탭은 건드리지 않는다.
+  const CAL_SWIPE_MIN = 48;
+
+  function bindCalendarSwipe() {
+    const grid = document.getElementById("calGrid");
+    if (!grid) return;
+    let sx = 0, sy = 0, pid = null, tracking = false, horizontal = false;
+
+    grid.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      tracking = true;
+      horizontal = false;
+      sx = e.clientX;
+      sy = e.clientY;
+      pid = e.pointerId;
+    }, { passive: true });
+
+    grid.addEventListener("pointermove", (e) => {
+      if (!tracking) return;
+      const dx = e.clientX - sx;
+      const dy = e.clientY - sy;
+      if (!horizontal) {
+        if (Math.abs(dx) < 12) return;
+        if (Math.abs(dx) <= Math.abs(dy) * 1.2) { tracking = false; return; }
+        horizontal = true;
+        try { if (pid != null && grid.setPointerCapture) grid.setPointerCapture(pid); } catch (err) {}
+      }
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+
+    grid.addEventListener("pointerup", (e) => {
+      if (!tracking) return;
+      tracking = false;
+      if (!horizontal) return;
+      horizontal = false;
+      const dx = e.clientX - sx;
+      const dy = e.clientY - sy;
+      if (Math.abs(dx) < CAL_SWIPE_MIN || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
+      shiftMonth(dx > 0 ? -1 : 1);
+    });
+
+    grid.addEventListener("pointercancel", () => {
+      tracking = false;
+      horizontal = false;
+    });
+  }
+
+  function closeSwipeRows(exceptId) {
+    document.querySelectorAll("#dayItems .swipe-wrap.open, #logList .swipe-wrap.open").forEach((wrap) => {
+      if (exceptId && wrap.dataset.swipeId === exceptId) return;
+      wrap.classList.remove("open");
+      const ent = wrap.querySelector(".entry");
+      if (ent) { ent.style.transition = ""; ent.style.transform = ""; }
+    });
+    if (state.swipeOpenId && state.swipeOpenId !== exceptId) state.swipeOpenId = null;
+  }
+
+  async function swipeDeleteItem(id) {
+    if (!id) return;
+    try {
+      await deleteWorkoutItem(id);
+      state.swipeOpenId = null;
+      state.confirmDeleteId = null;
+      render();
+      showToast("삭제했어요");
+    } catch (err) {
+      state.swipeOpenId = null;
+      render();
+      showToast("삭제에 실패했어요. 다시 시도해 주세요.");
+    }
+  }
+
+  // 선택일 행: 왼쪽으로 밀면 원형 휴지통 삭제 버튼이 나오고, 오른쪽으로 밀면 원복된다.
+  const SWIPE_DEL_W = 70;
+  const SWIPE_OPEN_MIN = 40;
+
+  function bindSwipeList(list) {
+    if (!list) return;
+    let wrap = null, entry = null, sx = 0, sy = 0, dx = 0, tracking = false, horizontal = false, moved = false;
+
+    const reset = () => {
+      tracking = false;
+      horizontal = false;
+      wrap = null;
+      entry = null;
+    };
+
+    list.addEventListener("pointerdown", (e) => {
+      const w = e.target && e.target.closest ? e.target.closest(".swipe-wrap") : null;
+      if (!w) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      wrap = w;
+      entry = w.querySelector(".entry");
+      sx = e.clientX;
+      sy = e.clientY;
+      dx = 0;
+      tracking = true;
+      horizontal = false;
+      moved = false;
+      if (entry) entry.style.transition = "none";
+      closeSwipeRows(w.dataset.swipeId);
+    }, { passive: true });
+
+    list.addEventListener("pointermove", (e) => {
+      if (!tracking || !wrap) return;
+      const mx = e.clientX - sx;
+      const my = e.clientY - sy;
+      if (!horizontal) {
+        if (Math.abs(mx) < 10) return;
+        if (Math.abs(mx) <= Math.abs(my) * 1.2) {
+          tracking = false;
+          if (entry) { entry.style.transition = ""; entry.style.transform = ""; }
+          wrap = null;
+          entry = null;
+          return;
+        }
+        horizontal = true;
+      }
+      moved = true;
+      dx = mx;
+      const base = wrap.classList.contains("open") ? -SWIPE_DEL_W : 0;
+      const next = Math.max(-SWIPE_DEL_W - 24, Math.min(0, base + mx));
+      if (entry) entry.style.transform = `translateX(${next}px)`;
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+
+    list.addEventListener("pointerup", () => {
+      if (!tracking && !horizontal) { reset(); return; }
+      if (wrap && entry && horizontal) {
+        entry.style.transition = "";
+        const base = wrap.classList.contains("open") ? -SWIPE_DEL_W : 0;
+        const next = base + dx;
+        if (next <= -SWIPE_OPEN_MIN) {
+          wrap.classList.add("open");
+          entry.style.transform = `translateX(${-SWIPE_DEL_W}px)`;
+          state.swipeOpenId = wrap.dataset.swipeId;
+        } else {
+          wrap.classList.remove("open");
+          entry.style.transform = "";
+          if (state.swipeOpenId === wrap.dataset.swipeId) state.swipeOpenId = null;
+        }
+      }
+      reset();
+    });
+
+    list.addEventListener("pointercancel", () => {
+      if (entry) { entry.style.transition = ""; entry.style.transform = ""; }
+      reset();
+    });
+
+    // 스와이프 뒤의 click은 수정 시트를 열지 않고, 열린 행이 있으면 탭한 번은 닫기만 한다.
+    list.addEventListener("click", (e) => {
+      if (moved) {
+        moved = false;
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      const delBtn = e.target && e.target.closest ? e.target.closest("[data-swipe-delete]") : null;
+      if (delBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        swipeDeleteItem(delBtn.dataset.swipeDelete);
+        return;
+      }
+      if (state.swipeOpenId) {
+        state.swipeOpenId = null;
+        closeSwipeRows(null);
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+  }
+
+  document.getElementById("prevMonthBtn").addEventListener("click", () => {
+    shiftMonth(-1);
+  });
+
+  document.getElementById("nextMonthBtn").addEventListener("click", () => {
+    shiftMonth(1);
+  });
+
+  document.getElementById("todayBtn").addEventListener("click", () => {
+    const n = new Date();
+    state.calYear = n.getFullYear();
+    state.calMonth = n.getMonth();
+    state.selectedDate = todayStr();
+    state.view = "calendar";
+    render();
+  });
+
+  document.getElementById("dayAddBtn").addEventListener("click", () => {
+    const defaultMode = state.selectedDate < todayStr() ? "done" : "plan";
+    openAddSheet(state.selectedDate, defaultMode);
+  });
+
+  // 하단 바 하나로 화면을 바꾼다 (상단 탭 없음)
+  document.getElementById("jumpCalBtn").addEventListener("click", () => goView("calendar"));
+  document.getElementById("jumpAllBtn").addEventListener("click", () => goView("all"));
+  document.getElementById("jumpSummaryBtn").addEventListener("click", () => goView("summary"));
+
+  // Header utilities
+  document.getElementById("headerSearchBtn").addEventListener("click", () => {
+    goView("all");
+    const inp = document.getElementById("searchInput");
+    if (inp && inp.focus) inp.focus();
+  });
+
+  // Period & search
+  document.querySelectorAll(".period-pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.period = btn.dataset.period;
+      document.querySelectorAll(".period-pill").forEach((b) => {
+        b.classList.toggle("active", b.dataset.period === state.period);
+      });
+      render();
+    });
+  });
+
+  document.getElementById("searchInput").addEventListener("input", (e) => {
+    state.search = e.target.value;
+    render();
+  });
+
+  /* ---------------- Sheet helpers: 배경 스크롤 잠금 · 당겨서 닫기 ---------------- */
+  let pageScrollLockY = 0;
+
+  function anySheetOpen() {
+    return !!document.querySelector(".sheet-backdrop.open");
+  }
+
+  function lockPageScroll() {
+    if (document.body.classList.contains("sheet-open")) return;
+    pageScrollLockY = window.scrollY || window.pageYOffset || 0;
+    document.documentElement.classList.add("sheet-open");
+    document.body.classList.add("sheet-open");
+  }
+
+  function unlockPageScroll() {
+    if (!document.body.classList.contains("sheet-open")) return;
+    document.body.classList.remove("sheet-open");
+    document.documentElement.classList.remove("sheet-open");
+    window.scrollTo(0, pageScrollLockY);
+  }
+
+  function openSheetModal(backdrop) {
+    backdrop.classList.add("open");
+    lockPageScroll();
+  }
+
+  function closeSheetModal(backdrop) {
+    backdrop.classList.remove("open");
+    if (!anySheetOpen()) unlockPageScroll();
+  }
+
+  // 시트 본문이 맨 위일 때 아래로 당기면 시트가 따라 내려오고, 70px 넘게 당기면 닫힌다.
+  const SHEET_PULL_CLOSE = 70;
+
+  function bindSheetPull(sheetEl, backdrop) {
+    let startY = 0, dy = 0, tracking = false, dragging = false;
+
+    const settle = () => {
+      sheetEl.style.transition = "transform 0.22s ease";
+      sheetEl.style.transform = "";
+      window.setTimeout(() => { sheetEl.style.transition = ""; }, 240);
+      tracking = false;
+      dragging = false;
+      dy = 0;
+    };
+
+    sheetEl.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 1) return;
+      const target = e.target;
+      // 입력칸을 만지는 중에는 당겨서 닫기가 끼어들지 않는다.
+      if (target && target.closest && target.closest("input, textarea, select, option")) return;
+      if (sheetEl.scrollTop > 0) return;
+      tracking = true;
+      dragging = false;
+      dy = 0;
+      startY = e.touches[0].clientY;
+      sheetEl.style.transition = "none";
+    }, { passive: true });
+
+    sheetEl.addEventListener("touchmove", (e) => {
+      if (!tracking || e.touches.length !== 1) return;
+      dy = e.touches[0].clientY - startY;
+      if (dy <= 0) {
+        if (dragging) {
+          sheetEl.style.transform = "";
+          dragging = false;
+        }
+        return;
+      }
+      // 본문이 맨 위가 아니면 평소처럼 안쪽을 스크롤한다.
+      if (sheetEl.scrollTop > 0) {
+        if (dragging) { sheetEl.style.transform = ""; dragging = false; }
+        tracking = false;
+        return;
+      }
+      dragging = true;
+      if (e.cancelable) e.preventDefault();
+      sheetEl.style.transform = `translate3d(0, ${Math.min(dy * 0.6, 140)}px, 0)`;
+    }, { passive: false });
+
+    sheetEl.addEventListener("touchend", () => {
+      if (!tracking) return;
+      const shouldClose = dragging && dy >= SHEET_PULL_CLOSE;
+      settle();
+      if (shouldClose) {
+        state.confirmSheetDelete = false;
+        closeSheetModal(backdrop);
+      }
+    });
+
+    sheetEl.addEventListener("touchcancel", () => {
+      if (tracking) settle();
+    });
+  }
+
+  function bindAllSheetPulls() {
+    document.querySelectorAll(".sheet-backdrop").forEach((backdrop) => {
+      const sheetEl = backdrop.querySelector(".sheet");
+      if (sheetEl) bindSheetPull(sheetEl, backdrop);
+    });
+  }
+
+  // 시트 바깥(어두운 배경)에서 시작한 스크롤은 막아 뒤쪽 페이지가 움직이지 않게 한다.
+  document.addEventListener("touchmove", (e) => {
+    if (!anySheetOpen()) return;
+    const target = e.target;
+    if (target && target.closest && target.closest(".sheet")) return;
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+
+  /* ---------------- Backup sheet ---------------- */
+  const backupBackdrop = document.getElementById("backupBackdrop");
+  function openBackupSheet() {
+    openSheetModal(backupBackdrop);
+  }
+  document.getElementById("navBackupBtn").addEventListener("click", openBackupSheet);
+  document.getElementById("closeBackupBtn").addEventListener("click", () => closeSheetModal(backupBackdrop));
+  backupBackdrop.addEventListener("click", (e) => {
+    if (e.target === backupBackdrop) closeSheetModal(backupBackdrop);
+  });
+
+  /* ---------------- Workout sheet ---------------- */
+  const sheetBackdrop = document.getElementById("sheetBackdrop");
+  const sportPicker = document.getElementById("sportPicker");
+
+  function renderSportPicker() {
+    sportPicker.innerHTML = SPORTS.map((sp) => `
+      <button class="sport-opt ${state.formSport === sp.id ? "active" : ""}" type="button" data-sp="${sp.id}" style="--sport-color:${sp.color};--sport-soft:${sp.soft};">
+        ${sp.emoji} ${sp.name}
+      </button>
+    `).join("");
+
+  }
+
+  sportPicker.addEventListener("click", (e) => {
+    const t = e && e.target;
+    let btn = t && t.dataset && t.dataset.sp ? t : null;
+    if (!btn && t && typeof t.closest === "function") btn = t.closest("[data-sp]");
+    if (!btn) return;
+    state.formSport = btn.dataset.sp;
+    if (state.formSport === "fitness" && state.formSets.length === 0) {
+      state.formSets = [emptySetRow()];
+    }
+    updateFormVisibility();
+    renderSportPicker();
+    renderPlaceSuggestions();
+  });
+
+  /* ---------------- 요가 종류 · 집중 부위 ---------------- */
+  const YOGA_STYLES = ["빈야사", "하타", "아쉬탕가", "인요가", "힐링·릴렉스", "파워요가", "필라테스요가"];
+  const YOGA_CUSTOM = "__custom__";
+  const YOGA_FOCUS_OPTIONS = ["전신", "코어", "골반·하체", "어깨·등", "유연성"];
+
+  // 목록에 없는 값(직접 입력·백업에서 온 값)도 잃지 않고 칩으로 함께 보여 준다.
+  function yogaFocusOptions() {
+    const picked = Array.isArray(state.formYogaFocus) ? state.formYogaFocus : [];
+    const extra = picked.filter((n) => !YOGA_FOCUS_OPTIONS.includes(n));
+    return YOGA_FOCUS_OPTIONS.concat(extra);
+  }
+
+  function renderYogaFocusUI() {
+    const box = document.getElementById("yogaFocusChips");
+    if (!box) return;
+    const picked = Array.isArray(state.formYogaFocus) ? state.formYogaFocus : [];
+    box.innerHTML = yogaFocusOptions().map((name) => {
+      const on = picked.includes(name);
+      return `<button class="yoga-focus${on ? " active" : ""}" type="button" data-yoga-focus="${escapeHtml(name)}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(name)}</button>`;
+    }).join("");
+  }
+
+  // 드롭다운에서 '직접 입력'을 고르면 바로 아래 입력칸을 열고 커서를 넣는다.
+  function syncYogaStyleUI() {
+    const sel = document.getElementById("yogaStyleSelect");
+    const inp = document.getElementById("yogaStyleCustom");
+    if (!sel || !inp) return;
+    const custom = sel.value === YOGA_CUSTOM;
+    inp.style.display = custom ? "block" : "none";
+    if (custom) {
+      state.formYogaStyle = inp.value.trim();
+      try { inp.focus(); } catch (err) {}
+    } else {
+      state.formYogaStyle = sel.value;
+    }
+  }
+
+  function setModeUI(mode) {
+    state.formMode = mode;
+    document.querySelectorAll(".mode-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.mode === mode);
+    });
+    updateFormVisibility();
+  }
+
+  function updateFormVisibility() {
+    const isPlan = state.formMode === "plan";
+    const isRun = state.formSport === "running";
+    const isMatchSport = state.formSport === "tennis" || state.formSport === "badminton" || state.formSport === "soccer";
+    const isFitness = state.formSport === "fitness";
+    const isYoga = state.formSport === "yoga";
+    const isOther = state.formSport === "other";
+
+    document.getElementById("timeRangeField").style.display = "grid";
+    document.getElementById("durationField").style.display = isPlan ? "none" : "block";
+    document.getElementById("quickMinsRow").style.display = isPlan ? "none" : "flex";
+    document.getElementById("runningRow").style.display = (!isPlan && isRun) ? "grid" : "none";
+    document.getElementById("matchResultField").style.display = (!isPlan && isMatchSport) ? "block" : "none";
+    document.getElementById("fitnessSetsField").style.display = (!isPlan && isFitness) ? "block" : "none";
+    document.getElementById("yogaField").style.display = (!isPlan && isYoga) ? "block" : "none";
+    document.getElementById("yogaFocusField").style.display = (!isPlan && isYoga) ? "block" : "none";
+    document.getElementById("customSportField").style.display = isOther ? "block" : "none";
+    updateSheetActions();
+    renderSetsUI();
+    updatePaceHint();
+  }
+
+  // 수정 모드(editId 있음)면 하단 버튼이 [삭제][수정] 반반이 된다. 삭제는 한 번 더 확인한다.
+  function updateSheetActions() {
+    const editing = !!document.getElementById("editId").value;
+    const confirming = !!state.confirmSheetDelete;
+    const isPlan = state.formMode === "plan";
+    const delBtn = document.getElementById("deleteBtn");
+    const saveBtn = document.getElementById("saveBtn");
+    if (delBtn) delBtn.style.display = editing ? "block" : "none";
+    if (saveBtn) saveBtn.textContent = editing ? "수정" : (isPlan ? "운동 일정 저장하기" : "운동 기록 저장하기");
+    document.getElementById("sheetActions").style.display = confirming ? "none" : "flex";
+    document.getElementById("delConfirmRow").style.display = confirming ? "flex" : "none";
+    document.getElementById("delConfirmMsg").style.display = confirming ? "block" : "none";
+  }
+
+  function updatePaceHint() {
+    const mins = Number(document.getElementById("durationInput").value);
+    const km = Number(document.getElementById("distanceInput").value);
+    const paceVal = document.getElementById("paceInput").value.trim();
+    const calcPace = formatPace(mins, km);
+    document.getElementById("paceHint").textContent = (!paceVal && calcPace) ? `자동 계산: ${calcPace}` : "";
+  }
+
+  function syncDurationFromTimeRange() {
+    const fromVal = document.getElementById("timeFromInput").value;
+    const toVal = document.getElementById("timeToInput").value;
+    if (!fromVal || !toVal) return;
+    const [fh, fm] = fromVal.split(":").map(Number);
+    const [th, tm] = toVal.split(":").map(Number);
+    if (Number.isNaN(fh) || Number.isNaN(fm) || Number.isNaN(th) || Number.isNaN(tm)) return;
+    let diff = (th * 60 + tm) - (fh * 60 + fm);
+    if (diff < 0) diff += 24 * 60;
+    if (diff > 0 && diff <= 600) {
+      document.getElementById("durationInput").value = String(diff);
+      updatePaceHint();
+    }
+  }
+
+  function renderMatchesUI() {
+    const listEl = document.getElementById("matchesList");
+    if (state.formMatches.length === 0) {
+      state.formMatches.push({ myTeam: "", myScore: "", oppScore: "", opponent: "", result: "" });
+    }
+    listEl.innerHTML = state.formMatches.map((m, idx) => `
+      <div class="match-row" data-idx="${idx}">
+        <div class="match-board-row">
+          <input class="match-team-inp" type="text" placeholder="우리팀명" maxlength="20" value="${escapeHtml(m.myTeam)}" data-myteam-idx="${idx}" />
+          <input class="match-num-inp" type="text" inputmode="numeric" placeholder="0" maxlength="4" value="${escapeHtml(m.myScore)}" data-myscore-idx="${idx}" />
+          <span class="match-colon">:</span>
+          <input class="match-num-inp" type="text" inputmode="numeric" placeholder="0" maxlength="4" value="${escapeHtml(m.oppScore)}" data-oppscore-idx="${idx}" />
+          <input class="match-team-inp" type="text" placeholder="상대팀명" maxlength="20" value="${escapeHtml(m.opponent)}" data-opp-idx="${idx}" />
+        </div>
+        ${state.formMatches.length > 1 ? `
+        <div class="match-row-bottom">
+          <button class="match-del-btn" type="button" data-mdel="${idx}" aria-label="경기 삭제">✕ 삭제</button>
+        </div>` : ""}
+      </div>
+    `).join("");
+
+    function autoJudgeResult(idx) {
+      const item = state.formMatches[idx];
+      const res = getMatchResult(item);
+      if (res) item.result = res;
+    }
+
+    listEl.querySelectorAll("[data-myteam-idx]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        state.formMatches[Number(inp.dataset.myteamIdx)].myTeam = inp.value;
+      });
+    });
+
+    listEl.querySelectorAll("[data-myscore-idx]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const idx = Number(inp.dataset.myscoreIdx);
+        state.formMatches[idx].myScore = inp.value;
+        autoJudgeResult(idx);
+      });
+    });
+
+    listEl.querySelectorAll("[data-oppscore-idx]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const idx = Number(inp.dataset.oppscoreIdx);
+        state.formMatches[idx].oppScore = inp.value;
+        autoJudgeResult(idx);
+      });
+    });
+
+    listEl.querySelectorAll("[data-opp-idx]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        state.formMatches[Number(inp.dataset.oppIdx)].opponent = inp.value;
+      });
+    });
+
+    listEl.querySelectorAll("[data-mdel]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.dataset.mdel);
+        state.formMatches.splice(idx, 1);
+        renderMatchesUI();
+      });
+    });
+  }
+
+  /* ---------------- 헬스 운동명 자동완성 ----------------
+   * 부위별 10개씩 60개를 포함해 둔다. 입력한 글자를 공백·대소문자 무시하고
+   * 부분 일치시켜 실시간 드롭다운으로 보여 준다. (사본 1: 드롭다운 + 부위 배지)
+   * ------------------------------------------------------------- */
+  const EXERCISE_DB = [
+    /* 가슴 */
+    { name: "벤치프레스", part: "가슴" }, { name: "인클라인 벤치프레스", part: "가슴" },
+    { name: "디클라인 벤치프레스", part: "가슴" }, { name: "덤벨 벤치프레스", part: "가슴" },
+    { name: "인클라인 덤벨 프레스", part: "가슴" }, { name: "체스트 프레스", part: "가슴" },
+    { name: "펙 덱 플라이", part: "가슴" }, { name: "케이블 플라이", part: "가슴" },
+    { name: "딥스", part: "가슴" }, { name: "푸쉬업", part: "가슴" },
+    /* 등 */
+    { name: "데드리프트", part: "등" }, { name: "풀업(턱걸이)", part: "등" },
+    { name: "랫 풀다운", part: "등" }, { name: "바벨 로우", part: "등" },
+    { name: "덤벨 로우", part: "등" }, { name: "시티드 케이블 로우", part: "등" },
+    { name: "티바 로우", part: "등" }, { name: "암 풀다운", part: "등" },
+    { name: "백 익스텐션", part: "등" }, { name: "친업", part: "등" },
+    /* 하체 */
+    { name: "스쿼트", part: "하체" }, { name: "프론트 스쿼트", part: "하체" },
+    { name: "레그 프레스", part: "하체" }, { name: "런지", part: "하체" },
+    { name: "불가리안 스플릿 스쿼트", part: "하체" }, { name: "레그 익스텐션", part: "하체" },
+    { name: "레그 컬", part: "하체" }, { name: "루마니안 데드리프트", part: "하체" },
+    { name: "힙 쓰러스트", part: "하체" }, { name: "카프 레이즈", part: "하체" },
+    /* 어깨 */
+    { name: "오버헤드 프레스(OHP)", part: "어깨" }, { name: "덤벨 숄더 프레스", part: "어깨" },
+    { name: "아놀드 프레스", part: "어깨" }, { name: "사이드 레터럴 레이즈", part: "어깨" },
+    { name: "프론트 레이즈", part: "어깨" }, { name: "벤트오버 레터럴 레이즈", part: "어깨" },
+    { name: "리어 델트 플라이", part: "어깨" }, { name: "페이스 풀", part: "어깨" },
+    { name: "업라이트 로우", part: "어깨" }, { name: "슈러그", part: "어깨" },
+    /* 팔 */
+    { name: "바벨 컬", part: "팔" }, { name: "덤벨 컬", part: "팔" },
+    { name: "해머 컬", part: "팔" }, { name: "프리처 컬", part: "팔" },
+    { name: "케이블 컬", part: "팔" }, { name: "트라이셉스 푸쉬다운", part: "팔" },
+    { name: "라잉 트라이셉스 익스텐션", part: "팔" }, { name: "오버헤드 트라이셉스 익스텐션", part: "팔" },
+    { name: "덤벨 킥백", part: "팔" }, { name: "클로즈 그립 벤치프레스", part: "팔" },
+    /* 복근 */
+    { name: "크런치", part: "복근" }, { name: "레그 레이즈", part: "복근" },
+    { name: "행잉 레그 레이즈", part: "복근" }, { name: "플랭크", part: "복근" },
+    { name: "케이블 크런치", part: "복근" }, { name: "러시안 트위스트", part: "복근" },
+    { name: "AB 롤아웃", part: "복근" }, { name: "버피", part: "복근" },
+    { name: "케틀벨 스윙", part: "복근" }, { name: "파머스 워크", part: "복근" },
+  ];
+
+  const AC_MAX = 8;
+
+  function acNormalize(s) {
+    return String(s == null ? "" : s).toLowerCase().replace(/\s+/g, "");
+  }
+
+  // 원본 글자 위치를 기억한 채 공백만 지운 문자열을 만든다. (강조 표시용)
+  function acFlat(s) {
+    const raw = String(s == null ? "" : s);
+    const chars = [];
+    const map = [];
+    for (let i = 0; i < raw.length; i += 1) {
+      const ch = raw.charAt(i);
+      if (/\s/.test(ch)) continue;
+      chars.push(ch.toLowerCase());
+      map.push(i);
+    }
+    return { text: chars.join(""), map };
+  }
+
+  function exerciseMatches(query) {
+    const q = acNormalize(query);
+    if (!q) return [];
+    const hits = [];
+    EXERCISE_DB.forEach((ex) => {
+      const at = acNormalize(ex.name).indexOf(q);
+      if (at < 0) return;
+      hits.push({ ex, at, len: acNormalize(ex.name).length });
+    });
+    hits.sort((a, b) => (a.at - b.at) || (a.len - b.len));
+    return hits.slice(0, AC_MAX).map((h) => h.ex);
+  }
+
+  function highlightExerciseName(name, query) {
+    const q = acNormalize(query);
+    const flat = acFlat(name);
+    const at = q ? flat.text.indexOf(q) : -1;
+    if (at < 0) return escapeHtml(name);
+    const from = flat.map[at];
+    const to = flat.map[at + q.length - 1];
+    return escapeHtml(name.slice(0, from)) +
+      `<mark class="ac-hit">${escapeHtml(name.slice(from, to + 1))}</mark>` +
+      escapeHtml(name.slice(to + 1));
+  }
+
+  function hideExerciseSuggest(idx) {
+    const listEl = document.querySelector('[data-ac-list="' + idx + '"]');
+    if (!listEl) return;
+    listEl.hidden = true;
+    listEl.innerHTML = "";
+  }
+
+  function hideAllExerciseSuggest() {
+    document.querySelectorAll("[data-ac-list]").forEach((el) => {
+      el.hidden = true;
+      el.innerHTML = "";
+    });
+  }
+
+  function updateExerciseSuggest(idx, value) {
+    const listEl = document.querySelector('[data-ac-list="' + idx + '"]');
+    if (!listEl) return;
+    const list = exerciseMatches(value);
+    if (list.length === 0) {
+      hideExerciseSuggest(idx);
+      return;
+    }
+    listEl.innerHTML = list.map((ex) => `
+      <button class="ac-item" type="button" data-ac-pick="${escapeHtml(ex.name)}" data-ac-idx="${idx}">
+        <span class="ac-name">${highlightExerciseName(ex.name, value)}</span>
+        <span class="ac-part">${escapeHtml(ex.part)}</span>
+      </button>
+    `).join("");
+    listEl.hidden = false;
+    // 아래로 펼칠 자리가 없으면 인풋 위로 펼친다. (마지막 세트·시트 아래쪽에서도 다 보이게)
+    const wrap = listEl.parentElement;
+    const sheet = typeof listEl.closest === "function" ? listEl.closest(".sheet") : null;
+    if (wrap && sheet) {
+      const wRect = wrap.getBoundingClientRect();
+      const sRect = sheet.getBoundingClientRect();
+      const room = sRect.bottom - wRect.bottom;
+      const listH = listEl.getBoundingClientRect().height;
+      listEl.classList.toggle("up", room < listH + 8 && (wRect.top - sRect.top) > room);
+    }
+  }
+
+  function pickExercise(idx, name) {
+    const row = state.formSets[idx];
+    if (!row) return;
+    row.exercise = setText(name);
+    row.sameAsPrev = false;
+    const chk = document.querySelector('[data-same-idx="' + idx + '"]');
+    if (chk && chk.checked !== undefined) chk.checked = false;
+    syncSetInputs(idx);
+    hideAllExerciseSuggest();
+    syncFollowingSets(idx);
+    const inp = document.querySelector('[data-sex-idx="' + idx + '"]');
+    if (inp) {
+      try { inp.focus(); } catch (err) {}
+    }
+  }
+
+  /* ---------------- 헬스 세트 기록 ---------------- */
+  function emptySetRow() {
+    // 새 세트는 언제나 '중량'으로 시작한다.
+    return { exercise: "", weight: "", reps: "", sameAsPrev: false, bodyweight: false };
+  }
+
+  function setText(v) {
+    return String(v === undefined || v === null ? "" : v);
+  }
+
+  function ensureFormSets() {
+    if (!Array.isArray(state.formSets)) state.formSets = [];
+    // 첫 세트 위에는 '위와 동일'이 가리킬 세트가 없다.
+    if (state.formSets.length > 0) state.formSets[0].sameAsPrev = false;
+  }
+
+  function renderSetsUI() {
+    const listEl = document.getElementById("setsList");
+    if (!listEl) return;
+    ensureFormSets();
+    if (state.formSets.length === 0) {
+      listEl.innerHTML = `<div class="set-empty">아직 적은 세트가 없어요. 아래 ＋ 세트 추가로 한 세트씩 적어 보세요.</div>`;
+      return;
+    }
+    listEl.innerHTML = state.formSets.map((s, idx) => {
+      const bw = !!s.bodyweight;
+      const sameHtml = idx > 0
+        ? `
+        <label class="same-prev">
+          <input class="same-prev-chk" type="checkbox" data-same-idx="${idx}"${s.sameAsPrev ? " checked" : ""} />
+          <span>위와 동일</span>
+        </label>`
+        : "";
+      return `
+        <div class="set-row${bw ? " bw" : ""}" data-sidx="${idx}">
+          <div class="set-row-head">
+            <span class="set-no">${idx + 1}세트</span>
+            <div class="set-head-tools">
+              <div class="bw-seg" role="group" aria-label="${idx + 1}세트 중량 또는 맨몸">
+                <button class="bw-opt${bw ? "" : " active"}" type="button" data-sbw-idx="${idx}" data-sbw-val="0" aria-pressed="${bw ? "false" : "true"}">중량</button>
+                <button class="bw-opt${bw ? " active" : ""}" type="button" data-sbw-idx="${idx}" data-sbw-val="1" aria-pressed="${bw ? "true" : "false"}">맨몸</button>
+              </div>
+              <button class="set-del-btn" type="button" data-sdel="${idx}" aria-label="${idx + 1}세트 삭제">✕</button>
+            </div>
+          </div>
+          <div class="set-inputs${bw ? " is-bw" : ""}">
+            <div class="ac-wrap">
+              <input class="set-ex-inp" type="text" placeholder="운동명" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false" value="${escapeHtml(s.exercise)}" data-sex-idx="${idx}" aria-label="${idx + 1}세트 운동명" aria-autocomplete="list" />
+              <div class="ac-list" data-ac-list="${idx}" hidden></div>
+            </div>
+            <input class="set-num-inp set-wt-inp" type="text" inputmode="decimal" placeholder="kg" maxlength="6" value="${escapeHtml(setText(s.weight))}" data-swt-idx="${idx}" aria-label="${idx + 1}세트 무게" />
+            <input class="set-num-inp" type="text" inputmode="numeric" placeholder="회" maxlength="4" value="${escapeHtml(setText(s.reps))}" data-srp-idx="${idx}" aria-label="${idx + 1}세트 횟수" />
+          </div>
+          ${sameHtml}
+        </div>
+      `;
+    }).join("");
+  }
+
+  // 다시 그리지 않고 그 세트의 입력칸 값만 맞춘다. (치는 중인 칸의 포커스를 잃지 않게)
+  function syncSetInputs(idx) {
+    const listEl = document.getElementById("setsList");
+    const s = state.formSets[idx];
+    if (!listEl || !s || typeof listEl.querySelector !== "function") return;
+    [["data-sex-idx", setText(s.exercise)], ["data-swt-idx", setText(s.weight)], ["data-srp-idx", setText(s.reps)]].forEach((pair) => {
+      const el = listEl.querySelector(`[${pair[0]}="${idx}"]`);
+      if (el && el.value !== undefined && String(el.value) !== pair[1]) el.value = pair[1];
+    });
+  }
+
+  // 토글만 눌렀을 때는 목록을 다시 그리지 않고 그 세트의 표시만 바꾼다. (치는 중인 칸을 건드리지 않게)
+  function setBodyweightUI(idx, on) {
+    const listEl = document.getElementById("setsList");
+    if (!listEl || typeof listEl.querySelector !== "function") return;
+    const row = listEl.querySelector(`.set-row[data-sidx="${idx}"]`);
+    if (!row) return;
+    row.classList.toggle("bw", !!on);
+    const inputs = row.querySelector(".set-inputs");
+    if (inputs) inputs.classList.toggle("is-bw", !!on);
+    row.querySelectorAll("[data-sbw-idx]").forEach((btn) => {
+      const val = btn.dataset && btn.dataset.sbwVal !== undefined
+        ? btn.dataset.sbwVal
+        : btn.getAttribute("data-sbw-val");
+      const active = (val === "1") === !!on;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
+  // '위와 동일'을 켜 둔 세트는 바로 위 세트 값을 따라간다. 위 세트를 고치면 연달아 함께 바뀐다.
+  function syncFollowingSets(fromIdx) {
+    for (let j = Math.max(1, fromIdx + 1); j < state.formSets.length; j += 1) {
+      const s = state.formSets[j];
+      const prev = state.formSets[j - 1];
+      if (!s || !prev || !s.sameAsPrev) continue;
+      s.exercise = setText(prev.exercise);
+      s.weight = setText(prev.weight);
+      s.reps = setText(prev.reps);
+      s.bodyweight = !!prev.bodyweight;
+      syncSetInputs(j);
+      setBodyweightUI(j, s.bodyweight);
+    }
+  }
+
+  function applySameAsPrev(idx) {
+    const s = state.formSets[idx];
+    if (!s) return;
+    const prev = idx > 0 ? state.formSets[idx - 1] : null;
+    if (!s.sameAsPrev || !prev) {
+      s.sameAsPrev = false;
+      return;
+    }
+    s.exercise = setText(prev.exercise);
+    s.weight = setText(prev.weight);
+    s.reps = setText(prev.reps);
+    s.bodyweight = !!prev.bodyweight;
+    syncSetInputs(idx);
+    setBodyweightUI(idx, s.bodyweight);
+    syncFollowingSets(idx);
+  }
+
+  function addSetRow() {
+    ensureFormSets();
+    state.formSets.push(emptySetRow());
+    renderSetsUI();
+    const listEl = document.getElementById("setsList");
+    const lastRow = listEl && listEl.lastElementChild;
+    if (lastRow && typeof lastRow.scrollIntoView === "function") {
+      lastRow.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  function deleteSetRow(idx) {
+    if (!state.formSets[idx]) return;
+    state.formSets.splice(idx, 1);
+    renderSetsUI();
+  }
+
+  const setsListEl = document.getElementById("setsList");
+  if (setsListEl) {
+    setsListEl.addEventListener("input", (e) => {
+      const t = e && e.target;
+      const ds = (t && t.dataset) || {};
+      let idx = -1;
+      let field = "";
+      if (ds.sexIdx !== undefined) {
+        idx = Number(ds.sexIdx);
+        field = "exercise";
+      } else if (ds.swtIdx !== undefined) {
+        idx = Number(ds.swtIdx);
+        field = "weight";
+      } else if (ds.srpIdx !== undefined) {
+        idx = Number(ds.srpIdx);
+        field = "reps";
+      }
+      const row = state.formSets[idx];
+      if (idx < 0 || !row) return;
+      row[field] = setText(t.value);
+      // 직접 고친 세트는 더 이상 위 세트와 같지 않다. 적은 값은 그대로 둔다.
+      if (row.sameAsPrev) {
+        row.sameAsPrev = false;
+        if (typeof setsListEl.querySelector === "function") {
+          const chk = setsListEl.querySelector(`[data-same-idx="${idx}"]`);
+          if (chk && chk.checked !== undefined) chk.checked = false;
+        }
+      }
+      syncFollowingSets(idx);
+      // 운동명을 고칠 때만 자동완성을 연다. 무게·횟수 칸은 닫는다.
+      if (field === "exercise") updateExerciseSuggest(idx, t.value);
+      else hideExerciseSuggest(idx);
+    });
+
+    // 터치/클릭 모두 pointerdown 에서 바로 고른다. (input blur 로 선택이 취소되지 않게)
+    setsListEl.addEventListener("pointerdown", (e) => {
+      const t = e && e.target;
+      const item = t && typeof t.closest === "function" ? t.closest("[data-ac-pick]") : null;
+      if (!item) return;
+      if (e.cancelable) e.preventDefault();
+      pickExercise(Number(item.dataset.acIdx), item.dataset.acPick);
+    });
+
+    // pointerdown 이 없는 환경을 위한 보조 경로.
+    setsListEl.addEventListener("mousedown", (e) => {
+      const t = e && e.target;
+      const item = t && typeof t.closest === "function" ? t.closest("[data-ac-pick]") : null;
+      if (!item) return;
+      if (e.cancelable) e.preventDefault();
+      pickExercise(Number(item.dataset.acIdx), item.dataset.acPick);
+    });
+
+    // 다른 칸으로 옮기면 드롭다운을 닫는다.
+    setsListEl.addEventListener("focusout", () => {
+      hideAllExerciseSuggest();
+    });
+
+    setsListEl.addEventListener("change", (e) => {
+      const t = e && e.target;
+      const ds = (t && t.dataset) || {};
+      if (ds.sameIdx === undefined) return;
+      const idx = Number(ds.sameIdx);
+      if (!state.formSets[idx]) return;
+      state.formSets[idx].sameAsPrev = !!(t.checked);
+      applySameAsPrev(idx);
+    });
+
+    setsListEl.addEventListener("click", (e) => {
+      const t = e && e.target;
+      let bwBtn = t && t.dataset && t.dataset.sbwIdx !== undefined ? t : null;
+      if (!bwBtn && t && typeof t.closest === "function") bwBtn = t.closest("[data-sbw-idx]");
+      if (bwBtn) {
+        const bIdx = Number(bwBtn.dataset && bwBtn.dataset.sbwIdx !== undefined
+          ? bwBtn.dataset.sbwIdx
+          : bwBtn.getAttribute("data-sbw-idx"));
+        const bRow = state.formSets[bIdx];
+        if (!bRow) return;
+        const bVal = bwBtn.dataset && bwBtn.dataset.sbwVal !== undefined
+          ? bwBtn.dataset.sbwVal
+          : bwBtn.getAttribute("data-sbw-val");
+        bRow.bodyweight = bVal === "1";
+        setBodyweightUI(bIdx, bRow.bodyweight);
+        syncFollowingSets(bIdx);
+        return;
+      }
+      let btn = t && t.dataset && t.dataset.sdel !== undefined ? t : null;
+      if (!btn && t && typeof t.closest === "function") btn = t.closest("[data-sdel]");
+      if (btn) deleteSetRow(Number(btn.dataset.sdel));
+    });
+  }
+
+  function getPlacesData(sport) {
+    const all = loadAllItems().sort((a, b) => {
+      if ((a.date || "") !== (b.date || "")) return (b.date || "").localeCompare(a.date || "");
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+    const sportPlaces = [];
+    const seenSport = new Set();
+    const allPlaces = [];
+    const seenAll = new Set();
+
+    all.forEach((w) => {
+      const p = (w.place || "").trim();
+      if (!p) return;
+      if (w.sport === sport && !seenSport.has(p)) {
+        seenSport.add(p);
+        sportPlaces.push(p);
+      }
+      if (!seenAll.has(p)) {
+        seenAll.add(p);
+        allPlaces.push({ place: p, sport: w.sport });
+      }
+    });
+    return { sportPlaces, allPlaces };
+  }
+
+  function renderPlaceSuggestions() {
+    const inp = document.getElementById("placeInput");
+    const chipsEl = document.getElementById("placeRecentChips");
+    const acEl = document.getElementById("placeAcList");
+    const q = inp.value.trim().toLowerCase();
+    const { sportPlaces, allPlaces } = getPlacesData(state.formSport);
+
+    const top3 = sportPlaces.slice(0, 3);
+    if (top3.length > 0) {
+      chipsEl.innerHTML = top3.map((p) =>
+        `<button class="place-chip" type="button" data-pick-place="${escapeHtml(p)}">📍 ${escapeHtml(p)}</button>`
+      ).join("");
+      chipsEl.querySelectorAll("[data-pick-place]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          inp.value = btn.dataset.pickPlace;
+          acEl.classList.remove("open");
+        });
+      });
+    } else {
+      chipsEl.innerHTML = "";
+    }
+
+    if (q.length > 0) {
+      const prefixMatches = [];
+      const subMatches = [];
+      allPlaces.forEach((entry) => {
+        const low = entry.place.toLowerCase();
+        if (low === q) return;
+        if (low.startsWith(q)) prefixMatches.push(entry);
+        else if (low.includes(q)) subMatches.push(entry);
+      });
+      const sortSportFirst = (a, b) => (b.sport === state.formSport ? 1 : 0) - (a.sport === state.formSport ? 1 : 0);
+      prefixMatches.sort(sortSportFirst);
+      subMatches.sort(sortSportFirst);
+      const matches = [...prefixMatches, ...subMatches].slice(0, 5);
+      if (matches.length > 0) {
+        acEl.innerHTML = matches.map((m) => {
+          const sp = sportMap[m.sport] || sportMap.other;
+          return `
+            <button class="place-ac-item" type="button" data-ac-place="${escapeHtml(m.place)}">
+              <span>${escapeHtml(m.place)}</span>
+              <span class="place-ac-tag">${sp.emoji} ${sp.name}</span>
+            </button>
+          `;
+        }).join("");
+        acEl.classList.add("open");
+        acEl.querySelectorAll("[data-ac-place]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            inp.value = btn.dataset.acPlace;
+            acEl.classList.remove("open");
+          });
+        });
+        return;
+      }
+    }
+    acEl.classList.remove("open");
+    acEl.innerHTML = "";
+  }
+
+  function openAddSheet(presetDate, presetMode) {
+    const targetDate = presetDate || state.selectedDate || todayStr();
+    const defaultMode = presetMode || (targetDate < todayStr() ? "done" : "plan");
+    document.getElementById("sheetTitle").textContent = "운동 등록";
+    document.getElementById("editId").value = "";
+    state.confirmSheetDelete = false;
+    state.manualModePicked = false;
+    state.formSport = state.filterSport !== "all" ? state.filterSport : "tennis";
+    document.getElementById("customSportInput").value = "";
+    document.getElementById("dateInput").value = targetDate;
+    document.getElementById("timeFromInput").value = "19:00";
+    document.getElementById("timeToInput").value = "21:00";
+    document.getElementById("durationInput").value = "120";
+    document.getElementById("distanceInput").value = "";
+    document.getElementById("paceInput").value = "";
+    document.getElementById("placeInput").value = "";
+    document.getElementById("memoInput").value = "";
+    state.formMatches = [{ myTeam: "", myScore: "", oppScore: "", opponent: "", result: "" }];
+    state.formSets = [emptySetRow()];
+    state.formYogaStyle = "";
+    state.formYogaFocus = [];
+    document.getElementById("yogaStyleSelect").value = "";
+    document.getElementById("yogaStyleCustom").value = "";
+    document.getElementById("yogaStyleCustom").style.display = "none";
+    renderYogaFocusUI();
+    renderMatchesUI();
+    setModeUI(defaultMode);
+    renderSportPicker();
+    renderPlaceSuggestions();
+    openSheetModal(sheetBackdrop);
+  }
+
+  function openEditSheet(id, convertToDone = false) {
+    const w = loadAllItems().find((x) => x.id === id);
+    if (!w) return;
+    document.getElementById("sheetTitle").textContent = convertToDone ? "운동 완료 기록" : "수정하기";
+    document.getElementById("editId").value = w.id;
+    state.confirmSheetDelete = false;
+    state.manualModePicked = true;
+    state.formSport = w.sport || "tennis";
+    document.getElementById("customSportInput").value = w.customSport || "";
+    document.getElementById("dateInput").value = w.date || todayStr();
+    document.getElementById("timeFromInput").value = w.timeFrom || (w.time && w.time.split("~")[0]) || "19:00";
+    document.getElementById("timeToInput").value = w.timeTo || (w.time && w.time.split("~")[1]) || "";
+    document.getElementById("durationInput").value = w.duration || "60";
+    document.getElementById("distanceInput").value = w.distance || "";
+    document.getElementById("paceInput").value = w.pace || "";
+    document.getElementById("placeInput").value = w.place || "";
+    document.getElementById("memoInput").value = w.memo || "";
+    const existingMatches = getItemMatches(w).map((m) => ({
+      myTeam: m.myTeam || "",
+      myScore: m.myScore ?? "",
+      oppScore: m.oppScore ?? "",
+      opponent: m.opponent || "",
+      result: m.result || "",
+      score: m.score || ""
+    }));
+    state.formMatches = existingMatches.length > 0 ? existingMatches : [{ myTeam: "", myScore: "", oppScore: "", opponent: "", result: "" }];
+    state.formSets = getItemSets(w).map((s) => ({
+      exercise: setText(s.exercise),
+      weight: setText(s.weight),
+      reps: setText(s.reps),
+      bodyweight: !!s.bodyweight,
+      sameAsPrev: false
+    }));
+    if (state.formSets.length === 0) state.formSets = [emptySetRow()];
+    // 요가: 목록에 있는 종류면 그대로, 없으면 '직접 입력'에 채워 둔다.
+    const yogaStyle = String(w.yogaStyle || "").trim();
+    const yogaStyleKnown = YOGA_STYLES.includes(yogaStyle);
+    document.getElementById("yogaStyleSelect").value = yogaStyle ? (yogaStyleKnown ? yogaStyle : YOGA_CUSTOM) : "";
+    document.getElementById("yogaStyleCustom").value = yogaStyle && !yogaStyleKnown ? yogaStyle : "";
+    document.getElementById("yogaStyleCustom").style.display = (yogaStyle && !yogaStyleKnown) ? "block" : "none";
+    state.formYogaStyle = yogaStyle;
+    state.formYogaFocus = Array.isArray(w.yogaFocus) ? w.yogaFocus.slice() : [];
+    renderYogaFocusUI();
+    renderMatchesUI();
+    setModeUI(convertToDone ? "done" : (w.status === "plan" ? "plan" : "done"));
+    if (convertToDone) syncDurationFromTimeRange();
+    renderSportPicker();
+    renderPlaceSuggestions();
+    openSheetModal(sheetBackdrop);
+  }
+
+  document.getElementById("openAddBtn").addEventListener("click", () => {
+    const defaultMode = state.selectedDate < todayStr() ? "done" : "plan";
+    openAddSheet(state.selectedDate, defaultMode);
+  });
+  document.getElementById("closeSheetBtn").addEventListener("click", () => {
+    state.confirmSheetDelete = false;
+    closeSheetModal(sheetBackdrop);
+  });
+  sheetBackdrop.addEventListener("click", (e) => {
+    if (e.target === sheetBackdrop) {
+      state.confirmSheetDelete = false;
+      closeSheetModal(sheetBackdrop);
+    }
+  });
+
+  // 수정 시트의 [삭제] → 인라인 확인 → 삭제
+  document.getElementById("deleteBtn").addEventListener("click", () => {
+    if (!document.getElementById("editId").value) return;
+    state.confirmSheetDelete = true;
+    updateSheetActions();
+  });
+  document.getElementById("delCancelBtn").addEventListener("click", () => {
+    state.confirmSheetDelete = false;
+    updateSheetActions();
+  });
+  document.getElementById("delConfirmBtn").addEventListener("click", async () => {
+    const id = document.getElementById("editId").value;
+    if (!id) return;
+    try {
+      await deleteWorkoutItem(id);
+      state.confirmSheetDelete = false;
+      state.confirmDeleteId = null;
+      document.getElementById("editId").value = "";
+      closeSheetModal(sheetBackdrop);
+      render();
+      showToast("삭제했어요");
+    } catch (err) {
+      state.confirmSheetDelete = false;
+      updateSheetActions();
+      state.syncError = "삭제에 실패했어요. 다시 시도해 주세요.";
+      render();
+      showToast("삭제에 실패했어요. 다시 시도해 주세요.");
+    }
+  });
+
+  const modeSwitchEl = document.getElementById("modeSwitch");
+  if (modeSwitchEl) {
+    modeSwitchEl.addEventListener("click", (e) => {
+      const t = e && e.target;
+      let btn = t && t.dataset && t.dataset.mode ? t : null;
+      if (!btn && t && typeof t.closest === "function") btn = t.closest("[data-mode]");
+      if (!btn) return;
+      state.manualModePicked = true;
+      setModeUI(btn.dataset.mode);
+    });
+  }
+
+  document.getElementById("dateInput").addEventListener("change", (e) => {
+    if (!document.getElementById("editId").value && !state.manualModePicked && e.target.value) {
+      setModeUI(e.target.value < todayStr() ? "done" : "plan");
+    }
+  });
+
+  document.getElementById("placeInput").addEventListener("input", renderPlaceSuggestions);
+  document.getElementById("placeInput").addEventListener("focus", renderPlaceSuggestions);
+
+  document.querySelectorAll("[data-min]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.getElementById("durationInput").value = btn.dataset.min;
+      updatePaceHint();
+    });
+  });
+
+  document.getElementById("timeFromInput").addEventListener("input", syncDurationFromTimeRange);
+  document.getElementById("timeFromInput").addEventListener("change", syncDurationFromTimeRange);
+  document.getElementById("timeToInput").addEventListener("input", syncDurationFromTimeRange);
+  document.getElementById("timeToInput").addEventListener("change", syncDurationFromTimeRange);
+
+  document.getElementById("durationInput").addEventListener("input", updatePaceHint);
+  document.getElementById("distanceInput").addEventListener("input", updatePaceHint);
+  document.getElementById("paceInput").addEventListener("input", updatePaceHint);
+
+  document.getElementById("addMatchBtn").addEventListener("click", () => {
+    state.formMatches.push({ myTeam: "", myScore: "", oppScore: "", opponent: "", result: "" });
+    renderMatchesUI();
+  });
+
+  document.getElementById("addSetBtn").addEventListener("click", addSetRow);
+
+  // 요가 종류: 드롭다운 / 직접 입력
+  document.getElementById("yogaStyleSelect").addEventListener("change", syncYogaStyleUI);
+  document.getElementById("yogaStyleCustom").addEventListener("input", (e) => {
+    state.formYogaStyle = String(e.target.value || "").trim();
+  });
+
+  // 요가 집중 부위: 여러 개 토글
+  document.getElementById("yogaFocusChips").addEventListener("click", (e) => {
+    const t = e && e.target;
+    let btn = t && t.dataset && t.dataset.yogaFocus ? t : null;
+    if (!btn && t && typeof t.closest === "function") btn = t.closest("[data-yoga-focus]");
+    if (!btn) return;
+    const name = btn.dataset.yogaFocus;
+    const picked = Array.isArray(state.formYogaFocus) ? state.formYogaFocus.slice() : [];
+    const at = picked.indexOf(name);
+    if (at >= 0) picked.splice(at, 1);
+    else picked.push(name);
+    // 저장·표시 순서는 칩 순서로 고정한다.
+    const order = YOGA_FOCUS_OPTIONS.concat(picked.filter((n) => !YOGA_FOCUS_OPTIONS.includes(n)));
+    state.formYogaFocus = order.filter((n) => picked.includes(n));
+    renderYogaFocusUI();
+  });
+
+  document.getElementById("workoutForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const existingId = document.getElementById("editId").value;
+    const id = existingId || `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    let createdAt = Date.now();
+    let prevIntensity = "";
+    if (existingId) {
+      const old = loadAllItems().find((x) => x.id === existingId);
+      if (old) {
+        if (old.createdAt) createdAt = old.createdAt;
+        prevIntensity = old.intensity || "";
+      }
+    }
+
+    const isPlan = state.formMode === "plan";
+    const isRun = state.formSport === "running";
+    const isMatchSport = state.formSport === "tennis" || state.formSport === "badminton" || state.formSport === "soccer";
+    const isFitness = state.formSport === "fitness";
+    const isYoga = state.formSport === "yoga";
+    const yogaSelVal = document.getElementById("yogaStyleSelect").value;
+    const yogaStyleVal = yogaSelVal === YOGA_CUSTOM
+      ? document.getElementById("yogaStyleCustom").value.trim()
+      : yogaSelVal;
+    const dateVal = document.getElementById("dateInput").value;
+    const tFrom = document.getElementById("timeFromInput").value;
+    const tTo = document.getElementById("timeToInput").value;
+    const cleanedMatches = (!isPlan && isMatchSport)
+      ? state.formMatches
+          .map((m) => ({
+            myTeam: (m.myTeam || "").trim(),
+            myScore: String(m.myScore ?? "").trim(),
+            oppScore: String(m.oppScore ?? "").trim(),
+            opponent: (m.opponent || "").trim(),
+            result: getMatchResult(m),
+            score: (m.score || "").trim()
+          }))
+          .filter((m) => m.myTeam || m.myScore || m.oppScore || m.opponent || m.result || m.score)
+      : [];
+    const cleanedSets = (!isPlan && isFitness)
+      ? state.formSets
+          .map((s) => ({
+            exercise: setText(s.exercise).trim(),
+            // 맨몸 세트는 무게를 남기지 않는다. (숨긴 칸에 남은 값은 버린다)
+            weight: s.bodyweight ? "" : setText(s.weight).trim(),
+            reps: setText(s.reps).trim(),
+            bodyweight: !!s.bodyweight
+          }))
+          .filter((s) => s.exercise || s.weight || s.reps)
+      : [];
+    const item = {
+      id,
+      status: isPlan ? "plan" : "done",
+      sport: state.formSport,
+      customSport: state.formSport === "other" ? document.getElementById("customSportInput").value.trim() : "",
+      date: dateVal,
+      timeFrom: tFrom,
+      timeTo: tTo,
+      time: tTo ? `${tFrom}~${tTo}` : tFrom,
+      duration: isPlan ? 0 : (Number(document.getElementById("durationInput").value) || 60),
+      distance: (!isPlan && isRun) ? (Number(document.getElementById("distanceInput").value) || 0) : 0,
+      pace: (!isPlan && isRun) ? document.getElementById("paceInput").value.trim() : "",
+      matches: cleanedMatches,
+      sets: cleanedSets,
+      yogaStyle: (!isPlan && isYoga) ? yogaStyleVal : "",
+      yogaFocus: (!isPlan && isYoga) ? (Array.isArray(state.formYogaFocus) ? state.formYogaFocus.slice() : []) : [],
+      place: document.getElementById("placeInput").value.trim(),
+      intensity: isPlan ? "" : prevIntensity,
+      memo: document.getElementById("memoInput").value.trim(),
+      createdAt
+    };
+
+    try {
+      await saveWorkoutItem(item);
+      if (dateVal) {
+        state.selectedDate = dateVal;
+        const [ny, nm] = dateVal.split("-").map(Number);
+        state.calYear = ny;
+        state.calMonth = nm - 1;
+      }
+      closeSheetModal(sheetBackdrop);
+      state.syncError = "";
+      render();
+      showToast(isPlan ? "일정을 저장했어요" : "기록을 저장했어요");
+    } catch (err) {
+      state.syncError = "저장에 실패했어요. 잠시 후 다시 시도해 주세요.";
+      render();
+    }
+  });
+
+  window.addEventListener("storage", (e) => {
+    if (e.key === STORAGE_KEY) {
+      state.items = readStore();
+      render();
+    }
+  });
+
+  document.getElementById("exportBtn").addEventListener("click", exportBackup);
+  document.getElementById("importBtn").addEventListener("click", () => {
+    document.getElementById("importFile").click();
+  });
+  document.getElementById("importFile").addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) importWorkoutFile(file);
+    e.target.value = "";
+  });
+
+  bindCalendarSwipe();
+  bindSwipeList(document.getElementById("dayItems"));
+  bindSwipeList(document.getElementById("logList"));
+  bindAllSheetPulls();
+  checkStorage();
+  loadWorkouts();
+  render();
+})();
+
+/* 홈 화면에 추가 안내: 인앱 브라우저 / iOS / Android 중 지금 기기에 맞는 방법 하나만 띄운다 */
+(function () {
+  const DISMISS_KEY = "sportsLog.installBanner.dismissed.v1";
+  const banner = document.getElementById("installBanner");
+  if (!banner) return;
+
+  const titleEl = document.getElementById("installBannerTitle");
+  const descEl = document.getElementById("installBannerDesc");
+  const ctaEl = document.getElementById("installBannerCta");
+  const closeEl = document.getElementById("installBannerClose");
+
+  const ua = navigator.userAgent || "";
+  const isIOS =
+    /iPhone|iPad|iPod/.test(ua) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+  const isMobile = isIOS || isAndroid || /Mobile|Windows Phone|BlackBerry|Opera Mini/i.test(ua);
+  // 카카오톡·인스타그램·페이스북·라인·네이버 등 앱 안에서 열린 브라우저
+  const inApp = /KAKAOTALK|Instagram|FBAN|FBAV|FB_IAB|Line\/|NAVER|Snapchat|Twitter/i.test(ua);
+  const standalone =
+    window.matchMedia("(display-mode: standalone)").matches ||
+    window.navigator.standalone === true;
+
+  let deferredPrompt = null;
+  let mode = null;
+
+  // iOS 표준 공유 아이콘(네모 안에서 위로 나가는 화살표)
+  const SHARE_ICON =
+    '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#22C55E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;display:inline-block"><path d="M12 15V3"/><path d="M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
+
+  function dismissed() {
+    try { return localStorage.getItem(DISMISS_KEY) === "1"; } catch (e) { return false; }
+  }
+  function dismiss() {
+    try { localStorage.setItem(DISMISS_KEY, "1"); } catch (e) {}
+    banner.hidden = true;
+  }
+
+  function paint() {
+    if (mode === "inapp-ios") {
+      titleEl.textContent = "브라우저에서 열어 주세요";
+      descEl.innerHTML =
+        "오른쪽 아래 " + SHARE_ICON + " → <span class=\"hl\">Safari로 열기</span>를 눌러야 홈 화면에 추가할 수 있어요.";
+      ctaEl.hidden = true;
+    } else if (mode === "inapp-android") {
+      titleEl.textContent = "브라우저에서 열어 주세요";
+      descEl.innerHTML =
+        '오른쪽 메뉴(⋮) → <span class="hl">다른 브라우저(Chrome)로 열기</span>를 눌러야 홈 화면에 추가할 수 있어요.';
+      ctaEl.hidden = true;
+    } else if (mode === "ios") {
+      titleEl.textContent = "홈 화면에 앱으로 추가하기";
+      descEl.innerHTML =
+        '<span class="hl">공유 ' + SHARE_ICON + '</span> (안 보이면 주소창 옆 ≡) → <span class="hl">홈 화면에 추가</span>';
+      ctaEl.hidden = true;
+    } else if (mode === "android") {
+      titleEl.textContent = "홈 화면에 앱으로 추가하기";
+      if (deferredPrompt) {
+        descEl.innerHTML = "아래 버튼을 누르면 바로 앱처럼 설치돼요.";
+        ctaEl.hidden = false;
+      } else {
+        descEl.innerHTML = "브라우저 메뉴(⋮) → 홈 화면에 추가(앱 설치)";
+        ctaEl.hidden = true;
+      }
+    }
+  }
+
+  function reveal() {
+    if (dismissed()) return;
+    paint();
+    banner.hidden = false;
+  }
+
+  if (standalone || !isMobile || dismissed()) return;
+
+  if (inApp) mode = isIOS ? "inapp-ios" : "inapp-android";
+  else if (isIOS) mode = "ios";
+  else if (isAndroid) mode = "android";
+  else return;
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    if (mode === "android" && !dismissed()) reveal();
+  });
+
+  window.addEventListener("appinstalled", () => {
+    banner.hidden = true;
+    try { localStorage.setItem(DISMISS_KEY, "1"); } catch (e) {}
+  });
+
+  ctaEl.addEventListener("click", async () => {
+    if (!deferredPrompt) return;
+    const prompt = deferredPrompt;
+    deferredPrompt = null;
+    try {
+      prompt.prompt();
+      await prompt.userChoice;
+    } catch (e) {}
+    dismiss();
+  });
+
+  closeEl.addEventListener("click", dismiss);
+
+  if (mode === "android") {
+    // Chrome은 로드 직후 beforeinstallprompt를 보낸다. 잠깐 기다렸다가 없으면 메뉴 안내로 보여 준다.
+    let waitTimer = setTimeout(reveal, 1200);
+    window.addEventListener("beforeinstallprompt", () => clearTimeout(waitTimer), { once: true });
+  } else {
+    reveal();
+  }
+})();
+
+// 홈 화면 앱(PWA): 온라인이면 항상 최신 화면을, 오프라인이면 캐시된 화면을 연다.
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  });
+}
