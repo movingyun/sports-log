@@ -1,12 +1,14 @@
 /* 운동 기록장 서비스 워커
- * 전략: Network-first — 온라인이면 항상 최신 index.html을 받고 캐시를 갱신,
+ * 전략: Network-first — 온라인이면 항상 최신 파일(index.html·styles.css·app.js)을 받고 캐시를 갱신,
  *       오프라인이면 마지막으로 받은 화면을 캐시에서 연다.
- * 앱 화면(index.html) 하나에 모든 코드가 들어 있어서 예전 화면이 남지 않는다.
+ * 화면은 index.html + styles.css + app.js 세 파일로 나뉘어 있어 셋 다 사전 캐시한다.
  */
-const CACHE = "sports-log-v10";
+const CACHE = "sports-log-v11";
 const SHELL = [
   "./",
   "./index.html",
+  "./styles.css",
+  "./app.js",
   "./manifest.webmanifest",
   "./icon-v2-180.png",
   "./icon-v2-192.png",
