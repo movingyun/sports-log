@@ -427,6 +427,16 @@
           <div class="sport-picker" id="sportPicker"></div>
         </div>
 
+        <!-- 러닝 사진 OCR: 종목이 러닝일 때만 종목 칩 바로 아래에 보인다 -->
+        <div class="ocr-banner" id="ocrBanner" hidden>
+          <div class="ocr-banner-text">
+            <div class="ocr-banner-title">러닝 사진으로 자동 채우기</div>
+            <div class="ocr-banner-sub" id="ocrBannerSub">애플 피트니스·나이키런 캡처 인식</div>
+          </div>
+          <button class="ocr-banner-cta" id="ocrPickBtn" type="button">사진 선택</button>
+          <input type="file" id="ocrFileInput" accept="image/*" hidden />
+        </div>
+
         <div class="field" id="customSportField" style="display:none;">
           <label for="customSportInput">종목 이름</label>
           <input class="input" id="customSportInput" type="text" placeholder="예: 수영, 헬스, 클라이밍" maxlength="20" />
