@@ -2352,8 +2352,38 @@
   const sheetBackdrop = document.getElementById("sheetBackdrop");
   const sportPicker = document.getElementById("sportPicker");
 
+  /* ---------------- 종목 버튼 순서: 많이 등록한 종목이 앞 ---------------- */
+  // 전체 기록(예정 plan + 완료 done)에서 종목별 건수를 세어 내림차순으로 늘어놓는다.
+  // 건수가 같으면 기본 순서(테니스 → 배드민턴 → 러닝 → 헬스 → 요가 → 축구 → 기타)를 따르므로,
+  // 0건인 기타는 자연히 맨 뒤에 온다. 기록이 있으면 건수 순에 그대로 따른다.
+  function sportCountsAll() {
+    const counts = {};
+    loadAllItems().forEach((w) => {
+      if (!w || !w.sport) return;
+      counts[w.sport] = (counts[w.sport] || 0) + 1;
+    });
+    return counts;
+  }
+
+  function orderedSportsByCount() {
+    const counts = sportCountsAll();
+    return SPORTS.slice().sort((a, b) => {
+      const ca = counts[a.id] || 0;
+      const cb = counts[b.id] || 0;
+      if (ca !== cb) return cb - ca;
+      return SPORTS.indexOf(a) - SPORTS.indexOf(b);
+    });
+  }
+
+  // 새 운동 등록 시트에서 미리 골라 둘 종목: 가장 많이 등록한 종목(기록이 없으면 기본 1번 테니스).
+  function defaultSheetSport() {
+    const top = orderedSportsByCount()[0];
+    if (top && sportMap[top.id]) return top.id;
+    return "tennis";
+  }
+
   function renderSportPicker() {
-    sportPicker.innerHTML = SPORTS.map((sp) => `
+    sportPicker.innerHTML = orderedSportsByCount().map((sp) => `
       <button class="sport-opt ${state.formSport === sp.id ? "active" : ""}" type="button" data-sp="${sp.id}" style="--sport-color:${sp.color};--sport-soft:${sp.soft};">
         ${sp.emoji} ${sp.name}
       </button>
@@ -3425,7 +3455,8 @@
     document.getElementById("editId").value = "";
     state.confirmSheetDelete = false;
     state.manualModePicked = false;
-    state.formSport = state.filterSport !== "all" ? state.filterSport : "tennis";
+    // 종목 탭을 골라 둔 게 아니면 가장 많이 등록한 종목이 먼저 선택되게 한다.
+    state.formSport = state.filterSport !== "all" ? state.filterSport : defaultSheetSport();
     document.getElementById("customSportInput").value = "";
     document.getElementById("dateInput").value = targetDate;
     document.getElementById("timeFromInput").value = "19:00";
