@@ -2250,7 +2250,25 @@
 
   function openSheetModal(backdrop) {
     backdrop.classList.add("open");
+    resetSheetScroll(backdrop);
     lockPageScroll();
+  }
+
+  // 시트를 열 때마다 안쪽 스크롤을 항상 맨 위(종목 고르는 곳)에서 시작한다.
+  // display:none → flex 로 바뀐 직후에는 높이가 아직 계산되지 않아 첫 지정이 무시될 수 있어,
+  // 다음 프레임과 잠깐 뒤(모바일 사파리·크롬)에 한 번씩 더 맞춘다.
+  function resetSheetScroll(backdrop) {
+    const scrollers = backdrop ? Array.prototype.slice.call(backdrop.querySelectorAll(".sheet")) : [];
+    if (!scrollers.length) return;
+    const setTop = () => scrollers.forEach((el) => { el.scrollTop = 0; });
+    setTop();
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        setTop();
+        requestAnimationFrame(setTop);
+      });
+    }
+    window.setTimeout(setTop, 60);
   }
 
   function closeSheetModal(backdrop) {
