@@ -156,7 +156,7 @@
 
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-  <link rel="stylesheet" href="./styles.css?v=1.1.4" />
+  <link rel="stylesheet" href="./styles.css?v=1.1.5" />
 </head>
 <body>
   <!-- 첫 화면 뼈대: 실제 화면(app.js 의 render)이 그려지면 사라진다 -->
@@ -514,6 +514,22 @@
           <div class="yoga-focus-chips" id="yogaFocusChips"></div>
         </div>
 
+        <div class="field" id="pilatesClassField" style="display:none;">
+          <label>수업 형태</label>
+          <div class="pilates-chips" id="pilatesClassChips"></div>
+        </div>
+
+        <div class="field" id="pilatesEquipmentField" style="display:none;">
+          <label>기구 · 방식 (여러 개 선택)</label>
+          <div class="pilates-chips" id="pilatesEquipChips"></div>
+          <input class="input" id="pilatesEquipCustom" type="text" placeholder="기구·방식을 적어 주세요" maxlength="20" style="display:none;margin-top:8px;" />
+        </div>
+
+        <div class="field" id="pilatesFocusField" style="display:none;">
+          <label>집중 부위 (여러 개 선택)</label>
+          <div class="pilates-chips" id="pilatesFocusChips"></div>
+        </div>
+
         <div class="field" id="matchResultField">
           <label>경기 결과 (우리팀 · 점수 : 점수 · 상대팀)</label>
           <div class="matches-list" id="matchesList"></div>
@@ -594,6 +610,6 @@
       window.addEventListener("load", function () { setTimeout(hide, 1500); }, { once: true });
     })();
   </script>
-  <script src="./app.js?v=1.1.4"></script>
+  <script src="./app.js?v=1.1.5"></script>
 </body>
 </html>
