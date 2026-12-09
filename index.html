@@ -4187,7 +4187,7 @@
           const sRect = sheet.getBoundingClientRect();
           const room = sRect.bottom - wRect.bottom;
           const listH = listEl.getBoundingClientRect().height;
-          listEl.classList.toggle("up", room < listH + 40 && (wRect.top - sRect.top) > room);
+          listEl.classList.toggle("up", room < listH + 8 && (wRect.top - sRect.top) > room);
         }
       }
 
