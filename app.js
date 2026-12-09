@@ -2437,6 +2437,9 @@
     document.getElementById("yogaField").style.display = (!isPlan && isYoga) ? "block" : "none";
     document.getElementById("yogaFocusField").style.display = (!isPlan && isYoga) ? "block" : "none";
     document.getElementById("customSportField").style.display = isOther ? "block" : "none";
+    // 러닝 사진 OCR 배너는 종목이 러닝일 때만 종목 칩 바로 아래에 보인다.
+    const ocrBannerEl = document.getElementById("ocrBanner");
+    if (ocrBannerEl) ocrBannerEl.hidden = !isRun;
     updateSheetActions();
     renderSetsUI();
     updatePaceHint();
@@ -2478,6 +2481,420 @@
       updatePaceHint();
     }
   }
+
+  /* ---------------- 러닝 사진 OCR 자동 채우기 ----------------
+   * 사진은 브라우저 안에서만 읽는다(서버로 올리지 않음).
+   * Tesseract.js v5 를 CDN 에서 그때 처음 한 번 받아오고, 숫자·단위는 eng 모델로 충분히 읽힌다.
+   * 사진 안에서 못 찾은 값은 비워 두고, 사용자가 확인·수정한 뒤 평소처럼 저장한다.
+   * ---------------------------------------------------------- */
+  const OCR_DEFAULT_SUB = "애플 피트니스·나이키런 캡처 인식";
+  const OCR_SUB = document.getElementById("ocrBannerSub");
+  const OCR_BTN = document.getElementById("ocrPickBtn");
+  const OCR_FILE = document.getElementById("ocrFileInput");
+  const OCR_FIELDS = ["dateInput", "timeFromInput", "timeToInput", "durationInput", "distanceInput", "paceInput"];
+  let ocrBusy = false;
+  let ocrLast = null;
+  let tesseractLoader = null;
+
+  function ocrPad2(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  function ocrNormalize(raw) {
+    return String(raw || "")
+      .replace(/[\u2018\u2019\u2032`\u00B4]/g, "'")
+      .replace(/[\u201C\u201D\u2033]/g, '"')
+      .replace(/\uFF0C/g, ",")
+      .replace(/[\u2013\u2014\u2212]/g, "-")
+      .replace(/\u00A0/g, " ")
+      .replace(/\r/g, "");
+  }
+
+  function ocrIsoDate(y, mo, d) {
+    y = Number(y); mo = Number(mo); d = Number(d);
+    if (!y || y < 2000 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31) return "";
+    const dt = new Date(y, mo - 1, d);
+    if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return "";
+    return `${y}-${ocrPad2(mo)}-${ocrPad2(d)}`;
+  }
+
+  function ocrDateFromText(text) {
+    let m = text.match(/(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*일?/);
+    if (m) {
+      const iso = ocrIsoDate(m[1], m[2], m[3]);
+      if (iso) return iso;
+    }
+    m = text.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/);
+    if (m) {
+      const iso = ocrIsoDate(new Date().getFullYear(), m[1], m[2]);
+      if (iso) return iso;
+    }
+    m = text.match(/(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(20\d{2})/);
+    if (m) {
+      const iso = ocrIsoDate(m[3], m[1], m[2]);
+      if (iso) return iso;
+    }
+    return "";
+  }
+
+  function ocrClockMins(h, m) {
+    h = Number(h); m = Number(m);
+    if (h > 23 || m > 59) return null;
+    return h * 60 + m;
+  }
+
+  function ocrHm(mins) {
+    return `${ocrPad2(Math.floor(mins / 60) % 24)}:${ocrPad2(mins % 60)}`;
+  }
+
+  // 시작~종료 시각: 한 줄에 13:56~14:27 처럼 있으면 그대로, 따로 읽혔으면 가까운 두 시각을 짝지어 읽는다.
+  function ocrTimeRange(text) {
+    const lines = text.split(/\n+/);
+    for (const line of lines) {
+      const m = line.match(/(\d{1,2})\s*:\s*(\d{2})\s*[~\-]\s*(\d{1,2})\s*:\s*(\d{2})/);
+      if (m) {
+        const a = ocrClockMins(m[1], m[2]);
+        const b = ocrClockMins(m[3], m[4]);
+        if (a !== null && b !== null) {
+          let diff = b - a;
+          if (diff < 0) diff += 24 * 60;
+          if (diff > 0 && diff <= 600) return { from: ocrHm(a), to: ocrHm(b), mins: diff };
+        }
+      }
+    }
+    const times = [];
+    lines.forEach((line) => {
+      if (/(20\d{2})\s*[.\-/년]/.test(line)) return; // 날짜 줄에 딸린 촬영 시각은 제외
+      if (/(오전|오후|\bam\b|\bpm\b)/i.test(line)) return;
+      const re = /(\d{1,2})\s*:\s*(\d{2})/g;
+      let m;
+      while ((m = re.exec(line))) {
+        const after = line.slice(m.index + m[0].length);
+        if (/^\s*(\/|per)\s*km/i.test(after)) continue; // 페이스 표기
+        const mins = ocrClockMins(m[1], m[2]);
+        if (mins !== null) times.push(mins);
+      }
+    });
+    let best = null;
+    for (let i = 0; i < times.length; i++) {
+      for (let j = 0; j < times.length; j++) {
+        if (i === j) continue;
+        let diff = times[j] - times[i];
+        if (diff < 0) diff += 24 * 60;
+        if (diff <= 0 || diff > 600) continue;
+        if (!best || diff < best.diff) best = { i, j, diff };
+      }
+    }
+    if (best) return { from: ocrHm(times[best.i]), to: ocrHm(times[best.j]), mins: best.diff };
+    return null;
+  }
+
+  // 운동 시간: 27:09 / 1:02:15 / 28분 15초 → 분 단위
+  function ocrDurationMins(text, range) {
+    let m = text.match(/(\d{1,2})\s*:\s*(\d{2})\s*:\s*(\d{2})/);
+    if (m) {
+      const h = Number(m[1]);
+      const mi = Number(m[2]);
+      const s = Number(m[3]);
+      if (mi < 60 && s < 60 && h <= 10) return Math.max(1, Math.round(h * 60 + mi + s / 60));
+    }
+    m = text.match(/(\d{1,3})\s*분\s*(\d{1,2})\s*초/);
+    if (m) {
+      const mi = Number(m[1]);
+      const s = Number(m[2]);
+      if (s < 60 && mi > 0 && mi <= 600) return Math.max(1, Math.round(mi + s / 60));
+    }
+    const used = range ? [range.from, range.to] : [];
+    let bestSec = 0;
+    text.split(/\n+/).forEach((line) => {
+      if (/(20\d{2})\s*[.\-/년]/.test(line)) return; // 날짜 줄
+      if (/(오전|오후|\bam\b|\bpm\b)/i.test(line)) return; // 촬영 시각
+      const re = /(\d{1,3})\s*:\s*(\d{2})/g;
+      let mm;
+      while ((mm = re.exec(line))) {
+        const after = line.slice(mm.index + mm[0].length);
+        if (/^\s*(\/|per)\s*km/i.test(after)) continue; // 페이스
+        const h = Number(mm[1]);
+        const s = Number(mm[2]);
+        if (s > 59) continue;
+        const clock = ocrClockMins(mm[1], mm[2]);
+        if (clock !== null && used.includes(ocrHm(clock))) continue; // 시작~종료 시각
+        const mins = mm[1].length >= 3 ? 0 : h; // 3자리(523 등)는 시간이 아니다
+        const total = mins * 60 + s;
+        if (mins >= 1 && mins <= 600 && total > bestSec) bestSec = total;
+      }
+    });
+    return Math.round(bestSec / 60);
+  }
+
+  // 거리(km): 5.24 km / 4.43km / 5.20 KM. 단위가 안 읽히면 소수점 숫자를 거리로 본다.
+  function ocrDistance(text) {
+    let m = text.match(/(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:km|킬로미터|키로미터|킬로|키로)(?!\s*\/\s*h)/i);
+    if (m) {
+      const v = Number(String(m[1]).replace(",", "."));
+      if (v >= 0.1 && v <= 200) return Math.round(v * 100) / 100;
+    }
+    const clean = text
+      .replace(/(20\d{2})\s*[.\-/년]\s*\d{1,2}\s*[.\-/월]\s*\d{1,2}\s*일?/g, " ")
+      .replace(/\d{1,3}(?:[.,]\d{1,2})?\s*(?:km|킬로미터|키로)\s*\/\s*h/gi, " ")
+      .replace(/\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?/g, " ")
+      .replace(/\d{1,2}\s*'\s*\d{1,2}/g, " ")
+      .replace(/\d{3,4}\s*"\s*\/\s*km/gi, " ");
+    const re = /(\d{1,3}[.,]\d{1,2})/g;
+    while ((m = re.exec(clean))) {
+      const v = Number(String(m[1]).replace(",", "."));
+      if (v >= 0.5 && v <= 100) return Math.round(v * 100) / 100;
+    }
+    return 0;
+  }
+
+  // 페이스(초/km): 5'43" / 6'07"/km / 5:43 /km, OCR 이 따옴표를 놓친 523"/km 까지
+  function ocrPaceSec(text) {
+    let m = text.match(/(\d{1,2})\s*'\s*(\d{1,2})/);
+    if (m) {
+      const sec = Number(m[1]) * 60 + Number(m[2]);
+      if (Number(m[2]) < 60 && sec >= 120 && sec <= 1200) return sec;
+    }
+    m = text.match(/(\d{1,2})\s*:\s*(\d{2})\s*(?:\/|per)\s*km/i);
+    if (m) {
+      const sec = Number(m[1]) * 60 + Number(m[2]);
+      if (Number(m[2]) < 60 && sec >= 120 && sec <= 1200) return sec;
+    }
+    m = text.match(/(\d{3,4})\s*"\s*\/\s*km/i);
+    if (m) {
+      const s = m[1];
+      const sec = Number(s.slice(0, s.length - 2)) * 60 + Number(s.slice(-2));
+      if (sec >= 120 && sec <= 1200) return sec;
+    }
+    return 0;
+  }
+
+  function ocrPaceText(sec) {
+    return `${Math.floor(sec / 60)}'${ocrPad2(sec % 60)}"`;
+  }
+
+  function parseRunOcr(rawText, exifDate) {
+    const text = ocrNormalize(rawText);
+    const date = ocrDateFromText(text) || (exifDate && /^\d{4}-\d{2}-\d{2}$/.test(exifDate) ? exifDate : "");
+    const range = ocrTimeRange(text);
+    let durationMin = range ? range.mins : ocrDurationMins(text, range);
+    const distance = ocrDistance(text);
+    let paceSec = ocrPaceSec(text);
+    if (!paceSec && distance > 0 && durationMin > 0) paceSec = Math.round((durationMin * 60) / distance);
+    if (!durationMin && distance > 0 && paceSec > 0) durationMin = Math.max(1, Math.round((distance * paceSec) / 60));
+    return {
+      date,
+      from: range ? range.from : "",
+      to: range ? range.to : "",
+      durationMin,
+      distance,
+      paceSec
+    };
+  }
+
+  // JPEG EXIF DateTimeOriginal(0x9003) / DateTime(0x0132) → YYYY-MM-DD
+  function readExifDate(buffer) {
+    try {
+      const dv = new DataView(buffer);
+      if (dv.byteLength < 12 || dv.getUint16(0) !== 0xffd8) return "";
+      let off = 2;
+      while (off + 4 < dv.byteLength) {
+        if (dv.getUint8(off) !== 0xff) { off++; continue; }
+        const marker = dv.getUint8(off + 1);
+        if (marker === 0xda) break;
+        const size = dv.getUint16(off + 2);
+        if (size < 2) break;
+        if (marker === 0xe1 && off + 10 <= dv.byteLength) {
+          const tag = String.fromCharCode(
+            dv.getUint8(off + 4), dv.getUint8(off + 5), dv.getUint8(off + 6), dv.getUint8(off + 7)
+          );
+          if (tag === "Exif") {
+            const iso = readExifTiffDate(dv, off + 10);
+            if (iso) return iso;
+          }
+        }
+        off += 2 + size;
+      }
+    } catch (e) {}
+    return "";
+  }
+
+  function readExifTiffDate(dv, base) {
+    const order = dv.getUint16(base);
+    const little = order === 0x4949;
+    if (!little && order !== 0x4d4d) return "";
+    const u16 = (o) => dv.getUint16(o, little);
+    const u32 = (o) => dv.getUint32(o, little);
+    const readIfd = (ptr) => {
+      const found = [];
+      let exifPtr = 0;
+      if (ptr <= 0 || ptr + 2 > dv.byteLength) return { found, exifPtr };
+      const count = u16(ptr);
+      for (let i = 0; i < count; i++) {
+        const e = ptr + 2 + i * 12;
+        if (e + 12 > dv.byteLength) break;
+        const tag = u16(e);
+        const type = u16(e + 2);
+        const n = u32(e + 4);
+        if (tag === 0x8769) { exifPtr = base + u32(e + 8); continue; }
+        if ((tag === 0x9003 || tag === 0x0132) && type === 2) {
+          const valOff = n > 4 ? base + u32(e + 8) : e + 8;
+          let s = "";
+          for (let k = 0; k < Math.min(n, 20); k++) {
+            const c = dv.getUint8(valOff + k);
+            if (!c) break;
+            s += String.fromCharCode(c);
+          }
+          found.push({ tag, s });
+        }
+      }
+      return { found, exifPtr };
+    };
+    const ifd0 = base + u32(base + 4);
+    const first = readIfd(ifd0);
+    const all = first.found.slice();
+    if (first.exifPtr) all.push(...readIfd(first.exifPtr).found);
+    const original = all.find((f) => f.tag === 0x9003);
+    const pick = original || all.find((f) => f.tag === 0x0132);
+    if (!pick) return "";
+    const m = String(pick.s).match(/^(\d{4})[:\.\-](\d{2})[:\.\-](\d{2})/);
+    return m ? ocrIsoDate(m[1], m[2], m[3]) : "";
+  }
+
+  function setOcrStatus(kind, text, btnText, disabled) {
+    if (!OCR_SUB || !OCR_BTN) return;
+    OCR_SUB.textContent = text || OCR_DEFAULT_SUB;
+    OCR_SUB.classList.remove("is-busy", "is-done", "is-error");
+    if (kind) OCR_SUB.classList.add(`is-${kind}`);
+    OCR_BTN.textContent = btnText || "사진 선택";
+    OCR_BTN.disabled = !!disabled;
+  }
+
+  function resetOcrBanner() {
+    setOcrStatus("", OCR_DEFAULT_SUB, "사진 선택", false);
+    if (OCR_FILE) OCR_FILE.value = "";
+    OCR_FIELDS.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove("ocr-filled");
+    });
+  }
+
+  function withTimeout(promise, ms) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("timeout")), ms);
+      Promise.resolve(promise).then(
+        (v) => { clearTimeout(timer); resolve(v); },
+        (e) => { clearTimeout(timer); reject(e); }
+      );
+    });
+  }
+
+  function loadTesseract() {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    if (tesseractLoader) return tesseractLoader;
+    tesseractLoader = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+      s.async = true;
+      s.onload = () => {
+        if (window.Tesseract) resolve(window.Tesseract);
+        else { tesseractLoader = null; reject(new Error("tesseract unavailable")); }
+      };
+      s.onerror = () => { tesseractLoader = null; reject(new Error("tesseract load failed")); };
+      document.head.appendChild(s);
+    });
+    return tesseractLoader;
+  }
+
+  async function recognizeRunText(file, onProgress) {
+    const T = await withTimeout(loadTesseract(), 20000);
+    const job = T.recognize(file, "eng", {
+      logger: (m) => { if (m && onProgress) onProgress(m); }
+    });
+    const out = await withTimeout(job, 60000);
+    return (out && out.data && out.data.text) || "";
+  }
+
+  function fillRunOcr(parsed) {
+    OCR_FIELDS.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove("ocr-filled");
+    });
+    const applied = [];
+    const put = (id, value) => {
+      const el = document.getElementById(id);
+      if (!el || value === "" || value === null || value === undefined) return;
+      el.value = String(value);
+      el.classList.add("ocr-filled");
+      applied.push(id);
+    };
+    if (parsed.date) put("dateInput", parsed.date);
+    if (parsed.from && parsed.to) {
+      put("timeFromInput", parsed.from);
+      put("timeToInput", parsed.to);
+    }
+    if (parsed.durationMin) put("durationInput", parsed.durationMin);
+    if (parsed.distance) put("distanceInput", String(Math.round(parsed.distance * 100) / 100));
+    if (parsed.paceSec) put("paceInput", ocrPaceText(parsed.paceSec));
+    updatePaceHint();
+    return applied;
+  }
+
+  async function handleRunPhoto(file) {
+    if (ocrBusy || !file) return;
+    ocrBusy = true;
+    // 사진은 이미 달린 러닝 기록이므로, 예정 모드였다면 완료 모드로 바꿔 채운 값을 보이게 한다.
+    if (state.formMode === "plan") setModeUI("done");
+    setOcrStatus("busy", "인식 중…", "인식 중…", true);
+    try {
+      const buffer = await file.arrayBuffer();
+      const exifDate = readExifDate(buffer);
+      const text = await recognizeRunText(file, (m) => {
+        const status = String(m.status || "");
+        const pct = Math.max(0, Math.min(100, Math.round((m.progress || 0) * 100)));
+        const label = status.indexOf("recognizing") >= 0 && pct > 0 ? `인식 중… ${pct}%` : "인식 중…";
+        setOcrStatus("busy", label, "인식 중…", true);
+      });
+      const parsed = parseRunOcr(text, exifDate);
+      const applied = fillRunOcr(parsed);
+      ocrLast = { text, parsed, applied };
+      if (applied.length === 0) {
+        setOcrStatus("error", "사진에서 값을 읽지 못했어요 · 직접 입력해 주세요", "사진 선택", false);
+        return;
+      }
+      setOcrStatus("done", "자동 입력 완료 · 값을 확인해 주세요", "다시 선택", false);
+    } catch (err) {
+      setOcrStatus(
+        "error",
+        navigator.onLine ? "사진을 읽지 못했어요 · 직접 입력해 주세요" : "오프라인이에요 · 연결한 뒤 다시 시도해 주세요",
+        "사진 선택",
+        false
+      );
+    } finally {
+      ocrBusy = false;
+      if (OCR_FILE) OCR_FILE.value = "";
+    }
+  }
+
+  if (OCR_BTN && OCR_FILE) {
+    OCR_BTN.addEventListener("click", () => {
+      if (ocrBusy) return;
+      OCR_FILE.value = "";
+      OCR_FILE.click();
+    });
+    OCR_FILE.addEventListener("change", () => {
+      const file = OCR_FILE.files && OCR_FILE.files[0];
+      if (file) handleRunPhoto(file);
+    });
+    OCR_FIELDS.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("input", () => el.classList.remove("ocr-filled"));
+    });
+  }
+
+  // 검증용(파싱 규칙을 밖에서 확인할 수 있게 열어 둔다)
+  window.__sportsLogOcrParse = (text, exifDate) => parseRunOcr(text, exifDate || "");
+  window.__sportsLogOcrLast = () => ocrLast;
 
   function renderMatchesUI() {
     const listEl = document.getElementById("matchesList");
@@ -3027,6 +3444,7 @@
     document.getElementById("yogaStyleCustom").style.display = "none";
     renderYogaFocusUI();
     renderMatchesUI();
+    resetOcrBanner();
     setModeUI(defaultMode);
     renderSportPicker();
     renderPlaceSuggestions();
@@ -3077,6 +3495,7 @@
     state.formYogaFocus = Array.isArray(w.yogaFocus) ? w.yogaFocus.slice() : [];
     renderYogaFocusUI();
     renderMatchesUI();
+    resetOcrBanner();
     setModeUI(convertToDone ? "done" : (w.status === "plan" ? "plan" : "done"));
     if (convertToDone) syncDurationFromTimeRange();
     renderSportPicker();
