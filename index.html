@@ -1995,9 +1995,9 @@
   <!-- 홈 화면에 추가 안내 배너 (기기·브라우저에 맞는 방법 한 가지만 보여 준다) -->
   <div class="install-banner" id="installBanner" role="complementary" aria-label="홈 화면에 추가 안내" hidden>
     <div class="install-banner-body">
-      <div class="install-banner-title" id="installBannerTitle">📱 홈 화면에 앱으로 추가하기</div>
+      <div class="install-banner-title" id="installBannerTitle">홈 화면에 앱으로 추가하기</div>
       <div class="install-banner-desc" id="installBannerDesc"></div>
-      <button class="install-banner-cta" id="installBannerCta" type="button" hidden>📲 앱으로 바로 설치하기</button>
+      <button class="install-banner-cta" id="installBannerCta" type="button" hidden>앱으로 바로 설치하기</button>
     </div>
     <button class="install-banner-close" id="installBannerClose" type="button" aria-label="설치 안내 닫기">✕</button>
   </div>
@@ -4946,6 +4946,10 @@
       let deferredPrompt = null;
       let mode = null;
 
+      // iOS 표준 공유 아이콘(네모 안에서 위로 나가는 화살표)
+      const SHARE_ICON =
+        '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#22C55E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;display:inline-block"><path d="M12 15V3"/><path d="M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
+
       function dismissed() {
         try { return localStorage.getItem(DISMISS_KEY) === "1"; } catch (e) { return false; }
       }
@@ -4955,18 +4959,23 @@
       }
 
       function paint() {
-        if (mode === "inapp") {
-          titleEl.textContent = "📱 브라우저에서 열어 주세요";
+        if (mode === "inapp-ios") {
+          titleEl.textContent = "브라우저에서 열어 주세요";
           descEl.innerHTML =
-            "오른쪽 메뉴(⋯) → Safari 또는 Chrome으로 열기를 눌러야 홈 화면에 추가할 수 있어요.";
+            "오른쪽 아래 " + SHARE_ICON + " → <span class=\"hl\">Safari로 열기</span>를 눌러야 홈 화면에 추가할 수 있어요.";
+          ctaEl.hidden = true;
+        } else if (mode === "inapp-android") {
+          titleEl.textContent = "브라우저에서 열어 주세요";
+          descEl.innerHTML =
+            '오른쪽 메뉴(⋮) → <span class="hl">다른 브라우저(Chrome)로 열기</span>를 눌러야 홈 화면에 추가할 수 있어요.';
           ctaEl.hidden = true;
         } else if (mode === "ios") {
-          titleEl.textContent = "📱 홈 화면에 앱으로 추가하기";
+          titleEl.textContent = "홈 화면에 앱으로 추가하기";
           descEl.innerHTML =
-            '<span class="hl">공유(□↑)</span> (안 보이면 주소창 옆 ≡) → <span class="hl">홈 화면에 추가</span>';
+            '<span class="hl">공유 ' + SHARE_ICON + '</span> (안 보이면 주소창 옆 ≡) → <span class="hl">홈 화면에 추가</span>';
           ctaEl.hidden = true;
         } else if (mode === "android") {
-          titleEl.textContent = "📱 홈 화면에 앱으로 추가하기";
+          titleEl.textContent = "홈 화면에 앱으로 추가하기";
           if (deferredPrompt) {
             descEl.innerHTML = "아래 버튼을 누르면 바로 앱처럼 설치돼요.";
             ctaEl.hidden = false;
@@ -4985,7 +4994,7 @@
 
       if (standalone || !isMobile || dismissed()) return;
 
-      if (inApp) mode = "inapp";
+      if (inApp) mode = isIOS ? "inapp-ios" : "inapp-android";
       else if (isIOS) mode = "ios";
       else if (isAndroid) mode = "android";
       else return;
