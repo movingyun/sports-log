@@ -4,8 +4,8 @@
  * 화면은 index.html + styles.css + app.js 세 파일로 나뉘어 있어 셋 다 사전 캐시한다.
  * supabase-js(CDN)는 따로 캐시에 담아 두어, 오프라인이어도 스크립트가 없어 앱이 깨지지 않게 한다.
  */
-const CACHE = "sports-log-v1.1.2";
-const RUNTIME = "sports-log-runtime-v1.1.2";
+const CACHE = "sports-log-v1.1.3";
+const RUNTIME = "sports-log-runtime-v1.1.3";
 const SHELL = [
   "./",
   "./index.html",

@@ -2370,21 +2370,38 @@
   const sheetBackdrop = document.getElementById("sheetBackdrop");
   const sportPicker = document.getElementById("sportPicker");
 
-  /* ---------------- 종목 버튼 순서: 많이 등록한 종목이 앞 ---------------- */
-  // 전체 기록(예정 plan + 완료 done)에서 종목별 건수를 세어 내림차순으로 늘어놓는다.
+  /* ---------------- 종목 버튼 순서: 최근 30일 많이 등록한 종목이 앞 ---------------- */
+  // 최근 30일(오늘 포함, 오늘-29일부터) 기록에서 종목별 건수를 세어 내림차순으로 늘어놓는다.
+  // 예정(plan)·완료(done)를 모두 세고, 오늘 이후 예정 일정도 함께 센다. 60일 전 기록처럼
+  // 기간 밖의 기록은 세지 않으므로, 예전에 많이 하던 종목이 계속 앞자리를 차지하지 않는다.
   // 건수가 같으면 기본 순서(테니스 → 배드민턴 → 러닝 → 헬스 → 요가 → 축구 → 기타)를 따르므로,
   // 0건인 기타는 자연히 맨 뒤에 온다. 기록이 있으면 건수 순에 그대로 따른다.
-  function sportCountsAll() {
+  function recent30CutoffStr() {
+    const d = new Date();
+    d.setDate(d.getDate() - 29); // 오늘 포함 30일
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+
+  // 기록 날짜를 YYYY-MM-DD로 맞춘다(0을 안 채운 날짜가 와도 문자열 비교가 어긋나지 않게).
+  function normDateKey(v) {
+    const m = String(v || "").match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    return m ? `${m[1]}-${pad2(m[2])}-${pad2(m[3])}` : "";
+  }
+
+  function sportCountsRecent30() {
+    const cutoff = recent30CutoffStr();
     const counts = {};
     loadAllItems().forEach((w) => {
       if (!w || !w.sport) return;
+      const key = normDateKey(w.date);
+      if (!key || key < cutoff) return; // 최근 30일 이전 기록은 세지 않는다
       counts[w.sport] = (counts[w.sport] || 0) + 1;
     });
     return counts;
   }
 
   function orderedSportsByCount() {
-    const counts = sportCountsAll();
+    const counts = sportCountsRecent30();
     return SPORTS.slice().sort((a, b) => {
       const ca = counts[a.id] || 0;
       const cb = counts[b.id] || 0;
@@ -2393,7 +2410,7 @@
     });
   }
 
-  // 새 운동 등록 시트에서 미리 골라 둘 종목: 가장 많이 등록한 종목(기록이 없으면 기본 1번 테니스).
+  // 새 운동 등록 시트에서 미리 골라 둘 종목: 최근 30일 가장 많이 등록한 종목(최근 30일 기록이 없으면 기본 1번 테니스).
   function defaultSheetSport() {
     const top = orderedSportsByCount()[0];
     if (top && sportMap[top.id]) return top.id;
