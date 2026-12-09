@@ -1826,6 +1826,137 @@ body.sheet-open {
   cursor: pointer;
 }
 
+/* ---------------- 카카오 로그인 · 동기화 상태 ---------------- */
+/* 헤더 오른쪽에 붙는 로그인 버튼과 로그인 후 프로필 칩. 기존 헤더·달력의 크기·간격은 그대로 둔다. */
+.kakao-login-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  margin-right: 4px;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: #FEE500;
+  color: #191919;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.kakao-login-btn:active { background: #F2D900; }
+
+.kakao-login-btn .kakao-icon {
+  display: block;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.auth-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  max-width: 116px;
+  margin-right: 4px;
+  padding: 0 11px;
+  border: 1px solid #262A2E;
+  border-radius: 999px;
+  background: #15171A;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.auth-chip:active { background: #1B1E22; }
+
+.auth-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #3DDC6B;
+  box-shadow: 0 0 0 3px rgba(61, 220, 107, 0.14);
+  flex-shrink: 0;
+}
+
+.auth-dot.is-idle {
+  background: #6B7178;
+  box-shadow: 0 0 0 3px rgba(107, 113, 120, 0.16);
+}
+
+.auth-dot.is-sync {
+  background: #FBBF24;
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.16);
+}
+
+.auth-menu {
+  position: absolute;
+  top: 46px;
+  right: 12px;
+  z-index: 60;
+  width: 202px;
+  padding: 6px;
+  border: 1px solid #23272B;
+  border-radius: 14px;
+  background: #101214;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
+}
+
+.auth-menu-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.auth-menu-status {
+  padding: 1px 8px 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-2);
+  word-break: keep-all;
+}
+
+.auth-menu-item {
+  display: block;
+  width: 100%;
+  padding: 9px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #E6E9EB;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.auth-menu-item:active { background: #171A1D; }
+.auth-menu-item.danger { color: var(--danger); }
+
 /* ---------------- Desktop ---------------- */
 @media (min-width: 600px) {
   .app-shell {

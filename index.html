@@ -26,6 +26,14 @@
       <header class="app-header">
         <h1 class="header-title">운동 기록장</h1>
         <div class="header-utils">
+          <button class="kakao-login-btn" id="kakaoLoginBtn" type="button" aria-label="카카오 계정으로 로그인">
+            <svg class="kakao-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path fill="#191919" d="M12 3.1c-5.2 0-9.4 3.2-9.4 7.2 0 2.5 1.6 4.7 4.1 6.1-.2.8-.7 2.7-.8 3.1-.1.5.2.6.4.5.2-.1 2.6-1.8 3.2-2.1.6.1 1.2.1 1.8.1 5.2 0 9.4-3.2 9.4-7.2S17.2 3.1 12 3.1z"/></svg>
+            <span>카카오 로그인</span>
+          </button>
+          <button class="auth-chip" id="authChip" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="동기화 메뉴" hidden>
+            <span class="auth-dot" id="authDot" aria-hidden="true"></span>
+            <span class="auth-name" id="authName">내 기록</span>
+          </button>
           <button class="icon-btn" id="headerSearchBtn" type="button" aria-label="검색">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="11" cy="11" r="7" />
@@ -34,6 +42,16 @@
           </button>
         </div>
       </header>
+
+      <div class="auth-menu" id="authMenu" role="menu" aria-label="동기화 메뉴" hidden>
+        <div class="auth-menu-head">
+          <span class="auth-dot" id="authMenuDot" aria-hidden="true"></span>
+          <span class="auth-name" id="authMenuName">내 기록</span>
+        </div>
+        <div class="auth-menu-status" id="authMenuStatus">동기화 준비 중…</div>
+        <button class="auth-menu-item" id="authSyncNowBtn" type="button" role="menuitem">지금 동기화</button>
+        <button class="auth-menu-item danger" id="authLogoutBtn" type="button" role="menuitem">로그아웃</button>
+      </div>
 
       <div class="month-row" id="monthRow">
         <div class="month-nav">

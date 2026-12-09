@@ -61,13 +61,13 @@
   let storageOk = true;
   let toastTimer = null;
 
-  function showToast(msg) {
+  function showToast(msg, ms) {
     const el = document.getElementById("toast");
     if (!el) return;
     el.textContent = msg;
     el.classList.add("show");
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+    toastTimer = setTimeout(() => el.classList.remove("show"), ms || 2200);
   }
 
   function checkStorage() {
@@ -144,7 +144,9 @@
       place: String(raw.place || ""),
       intensity: String(raw.intensity || ""),
       memo: String(raw.memo || ""),
-      createdAt: Number(raw.createdAt) || 0
+      createdAt: Number(raw.createdAt) || 0,
+      // 클라우드와 어느 쪽이 최신인지 비교할 때 쓴다. 예전 기록에는 없으므로 만든 시각으로 읽는다.
+      updatedAt: Number(raw.updatedAt) || Number(raw.createdAt) || 0
     };
     // 아주 옛 기록은 matches 대신 result/score 한 쌍만 갖고 있다. 그대로 살려 둔다.
     if (raw.result) item.result = String(raw.result);
@@ -184,20 +186,535 @@
     state.loaded = true;
   }
 
-  function saveWorkoutItem(item) {
+  async function saveWorkoutItem(item) {
+    item.updatedAt = Date.now();
     const items = loadAllItems().slice();
     const idx = items.findIndex((x) => x.id === item.id);
     if (idx >= 0) items[idx] = item;
     else items.push(item);
     writeStore(items);
     state.items = items;
+    if (cloud.session) {
+      queueCloudOp({ kind: "upsert", id: item.id, item });
+      await flushCloudQueue();
+      renderAuth();
+    }
     return item;
   }
 
-  function deleteWorkoutItem(id) {
+  async function deleteWorkoutItem(id) {
     const items = loadAllItems().filter((x) => x.id !== id);
     writeStore(items);
     state.items = items;
+    if (cloud.session) {
+      queueCloudOp({ kind: "delete", id });
+      await flushCloudQueue();
+      renderAuth();
+    }
+  }
+
+  /* ---------------------------------------------------------------
+   * 클라우드 동기화 (Supabase) · 카카오 로그인
+   *
+   * - 로그인 전에는 지금까지처럼 이 브라우저(localStorage)에만 저장한다.
+   * - 로그인하면 같은 기록을 Supabase `workouts` 테이블에도 넣고, 앱을 다시 열거나
+   *   화면으로 돌아올 때 클라우드의 최신 기록을 받아 와 화면·로컬 캐시를 맞춘다.
+   * - 처음 로그인할 때는 이 브라우저에 있던 기록을 클라우드에 먼저 올려(upsert)
+   *   기존 기록이 사라지지 않게 합친다.
+   * - supabase-js(CDN)를 못 불러오거나 오프라인이면 조용히 로컬 전용으로 동작한다.
+   * ------------------------------------------------------------- */
+  const SUPABASE_URL = "https://etfipzqwwraqyaeorfuj.supabase.co";
+  const SUPABASE_ANON_KEY =
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV0ZmlwenF3d3JhcXlhZW9yZnVqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY3NzI0ODgsImV4cCI6MjExMjM0ODQ4OH0.ehPy7Q8Go1-RYzMZ10ga7mWXO1CLmEDV7UBq7daKYA0";
+  const SUPABASE_CDN = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
+  const CLOUD_TABLE = "workouts";
+  const PENDING_KEY = "sportsLog.pending.v1";
+  const MERGED_KEY = "sportsLog.cloudMerged.v1";
+
+  const cloud = {
+    lib: null,
+    client: null,
+    session: null,
+    user: null,
+    status: "idle", // idle | loading | offline | unavailable | signedOut | signedIn
+    syncing: false,
+    lastSyncAt: 0,
+    error: "",
+    channel: null,
+    pullTimer: null,
+    initPromise: null,
+    ticker: null
+  };
+
+  function cloudAvailable() {
+    return !!(cloud.client && cloud.session && cloud.user);
+  }
+
+  function readFlag(key) {
+    try { return localStorage.getItem(key) === "1"; } catch (e) { return false; }
+  }
+
+  function writeFlag(key) {
+    try { localStorage.setItem(key, "1"); } catch (e) {}
+  }
+
+  // 로그인 직후 URL(#error=... / ?error=...)에 남은 카카오·Supabase 오류를 읽는다.
+  function readAuthError() {
+    try {
+      const hash = new URLSearchParams(String(location.hash || "").replace(/^#/, ""));
+      const query = new URLSearchParams(String(location.search || ""));
+      const code = hash.get("error_code") || query.get("error_code") || hash.get("error") || query.get("error") || "";
+      const desc = hash.get("error_description") || query.get("error_description") || "";
+      if (!code && !desc) return null;
+      return { code: String(code), desc: String(desc) };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function authErrorMessage(err) {
+    const code = (err && err.code) || "";
+    const desc = (err && err.desc) || "";
+    if (code === "KOE205" || /invalid_scope/i.test(desc) || /KOE205/.test(desc)) {
+      return "카카오 로그인 동의항목이 아직 준비되지 않았어요 (KOE205). 카카오 개발자 콘솔에서 앱을 개인 비즈 앱으로 전환하면 이메일 동의항목을 켤 수 있어요.";
+    }
+    if (code === "access_denied" || /access_denied/.test(desc)) {
+      return "카카오 로그인을 취소했어요.";
+    }
+    if (/redirect/i.test(desc)) {
+      return "로그인 후 돌아올 주소가 허용되지 않았어요. 잠시 뒤 다시 시도해 주세요.";
+    }
+    const tail = code ? ` (${code})` : "";
+    return "카카오 로그인에 실패했어요" + tail + ". 잠시 뒤 다시 시도해 주세요.";
+  }
+
+  function loadSupabaseScript() {
+    return new Promise((resolve, reject) => {
+      if (window.supabase && typeof window.supabase.createClient === "function") {
+        resolve(window.supabase);
+        return;
+      }
+      let settled = false;
+      const done = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        fn(value);
+      };
+      const script = document.createElement("script");
+      script.src = SUPABASE_CDN;
+      script.async = true;
+      script.crossOrigin = "anonymous";
+      script.onload = () => {
+        if (window.supabase && typeof window.supabase.createClient === "function") done(resolve, window.supabase);
+        else done(reject, new Error("supabase_missing"));
+      };
+      script.onerror = () => done(reject, new Error("supabase_cdn_failed"));
+      document.head.appendChild(script);
+      // 오프라인이거나 CDN이 느릴 때 앱이 멈추지 않도록 스스로 포기한다.
+      setTimeout(() => done(reject, new Error("supabase_timeout")), 8000);
+    });
+  }
+
+  function itemRowId(item) {
+    return String(item.id || "").trim();
+  }
+
+  // 화면 기록 → workouts 행. 화면이 아는 모든 필드는 data(jsonb)에 그대로 넣는다.
+  function itemToRow(item) {
+    const nowIso = new Date().toISOString();
+    const created = Number(item.createdAt) || Date.now();
+    const updated = Math.max(Number(item.updatedAt) || created, created);
+    return {
+      id: itemRowId(item),
+      user_id: cloud.user.id,
+      date: item.date || todayStr(),
+      sport: item.sport || "other",
+      mode: item.status === "plan" ? "plan" : "done",
+      data: item,
+      created_at: new Date(created).toISOString(),
+      updated_at: new Date(updated).toISOString()
+    };
+  }
+
+  // workouts 행 → 화면 기록. 예전 백업과 호환되도록 컬럼과 data 를 함께 읽는다.
+  function rowToItem(row) {
+    if (!row) return null;
+    const data = row.data && typeof row.data === "object" ? row.data : {};
+    return normalizeItem({
+      ...data,
+      id: row.id || data.id,
+      date: row.date || data.date,
+      sport: row.sport || data.sport,
+      status: row.mode || data.status,
+      updatedAt: row.updated_at ? Date.parse(row.updated_at) || data.updatedAt : data.updatedAt
+    });
+  }
+
+  /* 오프라인에서 넣은 변경은 큐에 쌓아 두었다가 연결되면 올린다. */
+  function readCloudQueue() {
+    try {
+      const raw = localStorage.getItem(PENDING_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function writeCloudQueue(list) {
+    try {
+      if (list.length) localStorage.setItem(PENDING_KEY, JSON.stringify(list));
+      else localStorage.removeItem(PENDING_KEY);
+    } catch (e) {}
+  }
+
+  function queueCloudOp(op) {
+    const list = readCloudQueue().filter((x) => x && x.id !== op.id);
+    list.push({ ...op, queuedAt: Date.now() });
+    writeCloudQueue(list);
+  }
+
+  async function flushCloudQueue() {
+    if (!cloudAvailable()) return false;
+    const queued = readCloudQueue();
+    if (!queued.length) {
+      cloud.error = "";
+      cloud.lastSyncAt = Date.now();
+      return true;
+    }
+    const sent = new Set();
+    for (const op of queued) {
+      const key = `${op.kind}:${op.id}`;
+      try {
+        if (op.kind === "delete") {
+          const { error } = await cloud.client.from(CLOUD_TABLE).delete().eq("id", op.id);
+          if (error) throw error;
+        } else if (op.kind === "upsert" && op.item) {
+          const { error } = await cloud.client.from(CLOUD_TABLE).upsert(itemToRow(op.item), { onConflict: "id" });
+          if (error) throw error;
+        }
+        sent.add(key);
+      } catch (err) {
+        // 못 보낸 것은 큐에 남겨 두고 다음 기회에 다시 보낸다.
+      }
+    }
+    // 보내는 동안 새로 쌓인 변경이 지워지지 않도록 남은 큐를 다시 읽어 걸러 낸다.
+    const remain = readCloudQueue().filter((op) => !sent.has(`${op.kind}:${op.id}`));
+    writeCloudQueue(remain);
+    if (remain.length) {
+      cloud.error = navigator.onLine === false
+        ? "오프라인이라 클라우드에 아직 못 올렸어요"
+        : "일부 기록을 클라우드에 못 올렸어요. 다시 시도할게요";
+      return false;
+    }
+    cloud.error = "";
+    cloud.lastSyncAt = Date.now();
+    return true;
+  }
+
+  // 이 브라우저에만 있던 기록을 클라우드로 올린다. 클라우드에 더 새 기록이 있으면 그대로 둔다.
+  async function pushLocalRecords() {
+    const local = readStore();
+    if (!local.length) return;
+    const { data, error } = await cloud.client.from(CLOUD_TABLE).select("id,updated_at");
+    if (error) throw error;
+    const cloudUpdated = new Map((data || []).map((row) => [row.id, Date.parse(row.updated_at) || 0]));
+    const toPush = local.filter((item) => {
+      const known = cloudUpdated.get(item.id);
+      if (known === undefined) return true;
+      return (Number(item.updatedAt) || Number(item.createdAt) || 0) >= known;
+    });
+    if (!toPush.length) return;
+    const { error: upsertError } = await cloud.client
+      .from(CLOUD_TABLE)
+      .upsert(toPush.map(itemToRow), { onConflict: "id" });
+    if (upsertError) throw upsertError;
+  }
+
+  async function pullCloudRecords() {
+    if (!cloudAvailable()) return;
+    const { data, error } = await cloud.client.from(CLOUD_TABLE).select("*");
+    if (error) throw error;
+    const items = (data || []).map(rowToItem).filter(Boolean);
+    state.items = items;
+    try {
+      writeStore(items);
+    } catch (e) {}
+    render();
+  }
+
+  function syncStatusText() {
+    if (cloud.error) return cloud.error;
+    if (cloud.syncing) return "동기화 중…";
+    if (!cloud.lastSyncAt) return "동기화 준비 중…";
+    const sec = Math.max(0, Math.round((Date.now() - cloud.lastSyncAt) / 1000));
+    if (sec < 10) return "방금 동기화했어요";
+    if (sec < 60) return `마지막 동기화 ${sec}초 전`;
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `마지막 동기화 ${min}분 전`;
+    const hour = Math.floor(min / 60);
+    if (hour < 24) return `마지막 동기화 ${hour}시간 전`;
+    return `마지막 동기화 ${Math.floor(hour / 24)}일 전`;
+  }
+
+  function authDisplayName() {
+    const meta = (cloud.user && cloud.user.user_metadata) || {};
+    const candidates = [meta.nickname, meta.name, meta.preferred_username, meta.user_name, meta.full_name];
+    for (const value of candidates) {
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+    const email = (cloud.user && cloud.user.email) || "";
+    return email ? email.split("@")[0] : "내 기록";
+  }
+
+  function renderAuth() {
+    const loginBtn = document.getElementById("kakaoLoginBtn");
+    const chip = document.getElementById("authChip");
+    const menu = document.getElementById("authMenu");
+    if (!loginBtn || !chip) return;
+    const signedIn = !!cloud.session;
+    loginBtn.hidden = signedIn;
+    chip.hidden = !signedIn;
+    if (!signedIn) {
+      if (menu && !menu.hidden) closeAuthMenu();
+      return;
+    }
+    const name = authDisplayName();
+    const nameEl = document.getElementById("authName");
+    const menuNameEl = document.getElementById("authMenuName");
+    if (nameEl) nameEl.textContent = name;
+    if (menuNameEl) menuNameEl.textContent = name;
+    const dotClass = cloud.error ? "auth-dot is-idle" : cloud.syncing ? "auth-dot is-sync" : "auth-dot";
+    const dot = document.getElementById("authDot");
+    const menuDot = document.getElementById("authMenuDot");
+    if (dot) dot.className = dotClass;
+    if (menuDot) menuDot.className = dotClass;
+    const statusEl = document.getElementById("authMenuStatus");
+    if (statusEl) statusEl.textContent = syncStatusText();
+  }
+
+  function startAuthTicker() {
+    if (cloud.ticker) return;
+    cloud.ticker = setInterval(() => {
+      const statusEl = document.getElementById("authMenuStatus");
+      if (statusEl) statusEl.textContent = syncStatusText();
+    }, 15000);
+  }
+
+  function stopAuthTicker() {
+    if (!cloud.ticker) return;
+    clearInterval(cloud.ticker);
+    cloud.ticker = null;
+  }
+
+  function openAuthMenu() {
+    const menu = document.getElementById("authMenu");
+    const chip = document.getElementById("authChip");
+    if (!menu || !chip) return;
+    renderAuth();
+    menu.hidden = false;
+    chip.setAttribute("aria-expanded", "true");
+    startAuthTicker();
+  }
+
+  function closeAuthMenu() {
+    const menu = document.getElementById("authMenu");
+    const chip = document.getElementById("authChip");
+    if (menu) menu.hidden = true;
+    if (chip) chip.setAttribute("aria-expanded", "false");
+    stopAuthTicker();
+  }
+
+  function toggleAuthMenu() {
+    const menu = document.getElementById("authMenu");
+    if (!menu) return;
+    if (menu.hidden) openAuthMenu();
+    else closeAuthMenu();
+  }
+
+  /* 로그인 후 처음 한 번: 이 브라우저 기록을 올려 합치고, 클라우드 전체를 받아 온다. */
+  async function mergeAndSync(force) {
+    if (!cloudAvailable() || cloud.syncing) return;
+    cloud.syncing = true;
+    cloud.error = "";
+    renderAuth();
+    try {
+      const mergedKey = MERGED_KEY + "." + cloud.user.id;
+      if (force || !readFlag(mergedKey)) {
+        await pushLocalRecords();
+        writeFlag(mergedKey);
+      }
+      await flushCloudQueue();
+      await pullCloudRecords();
+      if (!cloud.error) cloud.lastSyncAt = Date.now();
+    } catch (err) {
+      cloud.error = "클라우드 기록을 불러오지 못했어요. 잠시 뒤 다시 시도할게요";
+    } finally {
+      cloud.syncing = false;
+      renderAuth();
+    }
+  }
+
+  async function syncNow() {
+    if (!cloudAvailable() || cloud.syncing) return;
+    cloud.syncing = true;
+    cloud.error = "";
+    renderAuth();
+    try {
+      await flushCloudQueue();
+      await pullCloudRecords();
+      if (!cloud.error) cloud.lastSyncAt = Date.now();
+    } catch (err) {
+      cloud.error = "동기화하지 못했어요. 잠시 뒤 다시 시도할게요";
+    } finally {
+      cloud.syncing = false;
+      renderAuth();
+    }
+  }
+
+  function scheduleCloudPull() {
+    if (!cloudAvailable()) return;
+    if (cloud.pullTimer) clearTimeout(cloud.pullTimer);
+    cloud.pullTimer = setTimeout(() => {
+      cloud.pullTimer = null;
+      syncNow();
+    }, 500);
+  }
+
+  // 다른 기기에서 바뀐 기록을 바로 받아 온다. (Realtime 이 막혀 있어도 포커스 동기화가 받쳐 준다)
+  function subscribeCloudRealtime() {
+    if (!cloud.client || !cloud.session || typeof cloud.client.channel !== "function") return;
+    try {
+      if (cloud.channel) cloud.client.removeChannel(cloud.channel);
+    } catch (e) {}
+    try {
+      cloud.channel = cloud.client
+        .channel("sports-log-workouts")
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: CLOUD_TABLE, filter: "user_id=eq." + cloud.user.id },
+          () => scheduleCloudPull()
+        )
+        .subscribe(() => {});
+    } catch (e) {
+      cloud.channel = null;
+    }
+  }
+
+  function setCloudSession(session) {
+    cloud.session = session || null;
+    cloud.user = (session && session.user) || null;
+    cloud.status = session ? "signedIn" : "signedOut";
+  }
+
+  async function startKakaoLogin() {
+    if (!cloud.client) {
+      if (cloud.status === "unavailable") {
+        showToast("클라우드에 연결하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요", 3600);
+        return;
+      }
+      showToast("클라우드에 연결하는 중이에요. 잠시 뒤 다시 눌러 주세요", 3200);
+      cloud.initPromise = null;
+      initCloud();
+      return;
+    }
+    if (navigator.onLine === false) {
+      showToast("인터넷이 연결되면 카카오 로그인을 할 수 있어요", 3200);
+      return;
+    }
+    try {
+      const { error } = await cloud.client.auth.signInWithOAuth({
+        provider: "kakao",
+        options: { redirectTo: location.origin + location.pathname }
+      });
+      if (error) showToast("카카오 로그인을 시작하지 못했어요. " + (error.message || ""), 4000);
+    } catch (err) {
+      showToast("카카오 로그인을 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요", 4000);
+    }
+  }
+
+  async function signOutCloud() {
+    closeAuthMenu();
+    try {
+      // 서버 호출 없이 이 기기의 로그인만 지운다. (오프라인에서도 로그아웃된다)
+      if (cloud.client) await cloud.client.auth.signOut({ scope: "local" });
+    } catch (e) {}
+    setCloudSession(null);
+    renderAuth();
+    showToast("로그아웃했어요. 기록은 이 브라우저에 그대로 있어요", 3200);
+  }
+
+  function initCloud() {
+    if (cloud.initPromise) return cloud.initPromise;
+    cloud.initPromise = (async () => {
+      if (navigator.onLine === false) {
+        cloud.status = "offline";
+        renderAuth();
+        return;
+      }
+      cloud.status = "loading";
+      let lib = null;
+      try {
+        lib = await loadSupabaseScript();
+      } catch (err) {
+        cloud.status = "unavailable";
+        renderAuth();
+        return;
+      }
+      cloud.lib = lib;
+      try {
+        cloud.client = lib.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+          auth: {
+            storageKey: "sportsLog.auth.v1",
+            persistSession: true,
+            autoRefreshToken: true,
+            detectSessionInUrl: true
+          }
+        });
+      } catch (err) {
+        cloud.client = null;
+        cloud.status = "unavailable";
+        renderAuth();
+        return;
+      }
+
+      cloud.client.auth.onAuthStateChange((event, session) => {
+        const hadSession = !!cloud.session;
+        setCloudSession(session);
+        if (event === "SIGNED_OUT") {
+          if (cloud.channel) {
+            try { cloud.client.removeChannel(cloud.channel); } catch (e) {}
+            cloud.channel = null;
+          }
+          renderAuth();
+          return;
+        }
+        if (session) {
+          renderAuth();
+          subscribeCloudRealtime();
+          if (event === "SIGNED_IN" && !hadSession) {
+            // 토큰 저장이 끝난 뒤에 동기화한다. (콜백 안에서 바로 호출하면 멈칫할 수 있다)
+            setTimeout(() => mergeAndSync(true), 0);
+          }
+        }
+      });
+
+      let session = null;
+      try {
+        const { data } = await cloud.client.auth.getSession();
+        session = data && data.session;
+      } catch (e) {}
+      if (session) {
+        setCloudSession(session);
+        renderAuth();
+        subscribeCloudRealtime();
+        setTimeout(() => mergeAndSync(false), 0);
+      } else {
+        setCloudSession(null);
+        renderAuth();
+      }
+    })();
+    return cloud.initPromise;
   }
 
   function exportBackup() {
@@ -791,6 +1308,13 @@
         return;
       }
       state.items = merged;
+      if (cloud.session) {
+        cleaned.forEach((x) => {
+          const item = normalizeItem(map.get(x.id));
+          if (item) queueCloudOp({ kind: "upsert", id: item.id, item });
+        });
+        flushCloudQueue().then(() => renderAuth());
+      }
       const dates = merged.map((x) => x.date).filter(Boolean).sort();
       if (dates.length > 0) {
         const last = dates[dates.length - 1];
@@ -2751,6 +3275,57 @@
     e.target.value = "";
   });
 
+  // 카카오 로그인 / 동기화 메뉴
+  const kakaoLoginBtn = document.getElementById("kakaoLoginBtn");
+  if (kakaoLoginBtn) kakaoLoginBtn.addEventListener("click", startKakaoLogin);
+  const authChipEl = document.getElementById("authChip");
+  if (authChipEl) authChipEl.addEventListener("click", toggleAuthMenu);
+  const authSyncNowBtn = document.getElementById("authSyncNowBtn");
+  if (authSyncNowBtn) {
+    authSyncNowBtn.addEventListener("click", async () => {
+      closeAuthMenu();
+      await syncNow();
+      showToast(cloud.error ? cloud.error : "클라우드와 맞춰 뒀어요", 2600);
+    });
+  }
+  const authLogoutBtn = document.getElementById("authLogoutBtn");
+  if (authLogoutBtn) authLogoutBtn.addEventListener("click", signOutCloud);
+  document.addEventListener("pointerdown", (e) => {
+    const menu = document.getElementById("authMenu");
+    if (!menu || menu.hidden) return;
+    const t = e.target;
+    if (menu.contains(t) || (authChipEl && authChipEl.contains(t))) return;
+    closeAuthMenu();
+  }, true);
+
+  // 앱을 다시 열거나 화면으로 돌아오면 클라우드에서 최신 기록을 받아 온다.
+  let lastBackgroundSync = 0;
+  function backgroundSync(force) {
+    if (!cloudAvailable()) return;
+    const nowMs = Date.now();
+    if (!force && nowMs - lastBackgroundSync < 4000) return;
+    lastBackgroundSync = nowMs;
+    syncNow();
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") backgroundSync(false);
+  });
+  window.addEventListener("focus", () => backgroundSync(false));
+  window.addEventListener("online", () => {
+    if (!cloud.client) {
+      // 오프라인으로 열렸으면 연결이 돌아온 지금 다시 준비한다.
+      cloud.initPromise = null;
+      initCloud().then(() => backgroundSync(true));
+      return;
+    }
+    backgroundSync(true);
+  });
+  window.addEventListener("offline", () => {
+    if (!cloud.session) return;
+    cloud.error = "오프라인이라 클라우드에 연결되지 않아요";
+    renderAuth();
+  });
+
   bindCalendarSwipe();
   bindSwipeList(document.getElementById("dayItems"));
   bindSwipeList(document.getElementById("logList"));
@@ -2758,6 +3333,16 @@
   checkStorage();
   loadWorkouts();
   render();
+
+  // 카카오 로그인에서 돌아온 주소에 오류가 남아 있으면 그 이유를 알려 준다.
+  const authError = readAuthError();
+  if (authError) {
+    showToast(authErrorMessage(authError), 9000);
+    try {
+      history.replaceState(null, "", location.pathname);
+    } catch (e) {}
+  }
+  initCloud();
 })();
 
 /* 홈 화면에 추가 안내: 인앱 브라우저 / iOS / Android 중 지금 기기에 맞는 방법 하나만 띄운다 */
