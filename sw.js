@@ -3,7 +3,7 @@
  *       오프라인이면 마지막으로 받은 화면을 캐시에서 연다.
  * 앱 화면(index.html) 하나에 모든 코드가 들어 있어서 예전 화면이 남지 않는다.
  */
-const CACHE = "sports-log-v7";
+const CACHE = "sports-log-v8";
 const SHELL = [
   "./",
   "./index.html",
