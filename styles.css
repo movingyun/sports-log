@@ -26,6 +26,8 @@
   --other-soft: rgba(251, 191, 36, 0.16);
   --yoga: #F472B6;
   --yoga-soft: rgba(244, 114, 182, 0.16);
+  --pilates: #FF7A9C;
+  --pilates-soft: rgba(255, 122, 156, 0.14);
   --danger: #F87171;
   --danger-soft: rgba(248, 113, 113, 0.14);
   --sun: #4E9BFF;
@@ -1272,6 +1274,41 @@ body.sheet-open {
 .yoga-focus.active {
   border-color: rgba(244, 114, 182, 0.55);
   background: var(--yoga-soft);
+  color: var(--text);
+}
+
+/* 필라테스 SVG 아이콘: 이모지와 같은 크기·줄높이로 맞춘다 */
+.sport-svg-icon {
+  width: 1.05em;
+  height: 1.05em;
+  vertical-align: -0.15em;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* 필라테스 수업 형태 · 기구 · 집중 부위 칩 */
+.pilates-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pilates-chip {
+  border: 1px solid var(--hair);
+  background: #0C0E10;
+  color: var(--text-2);
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  cursor: pointer;
+}
+
+.pilates-chip.active {
+  border-color: rgba(255, 122, 156, 0.55);
+  background: var(--pilates-soft);
   color: var(--text);
 }
 

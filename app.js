@@ -6,15 +6,26 @@
     { id: "running", name: "러닝", emoji: "🏃", color: "var(--running)", soft: "var(--running-soft)" },
     { id: "fitness", name: "헬스", emoji: "🏋️", color: "var(--fitness)", soft: "var(--fitness-soft)" },
     { id: "yoga", name: "요가", emoji: "🧘", color: "var(--yoga)", soft: "var(--yoga-soft)" },
+    { id: "pilates", name: "필라테스", emoji: "🩰", color: "var(--pilates)", soft: "var(--pilates-soft)" },
     { id: "soccer", name: "축구", emoji: "⚽", color: "var(--soccer)", soft: "var(--soccer-soft)" },
     { id: "other", name: "기타", emoji: "💪", color: "var(--other)", soft: "var(--other-soft)" }
   ];
 
-  const SPORT_SHORT = { tennis: "테니스", badminton: "배드", running: "러닝", fitness: "헬스", yoga: "요가", soccer: "축구", other: "기타" };
+  const SPORT_SHORT = { tennis: "테니스", badminton: "배드", running: "러닝", fitness: "헬스", yoga: "요가", pilates: "필라", soccer: "축구", other: "기타" };
   const RES_LABEL = { win: "승", loss: "패", draw: "무" };
   const WEEKDAY_KO = ["일", "월", "화", "수", "목", "금", "토"];
 
   const sportMap = Object.fromEntries(SPORTS.map((s) => [s.id, s]));
+
+  // 필라테스 아이콘: 이모지 대신 앱 톤에 맞춘 래더·배럴 SVG (1안 · 우드+그레이 가죽)
+  const PILATES_ICON_SVG = '<svg class="sport-svg-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="18.5" width="18" height="2.2" rx="1" fill="#8B5E3C"/><path d="M4.5 19V6.5" stroke="#D29D6A" stroke-width="2.2" stroke-linecap="round"/><path d="M4.5 9.5h3.2M4.5 13h3.2M4.5 16.5h3.2" stroke="#D29D6A" stroke-width="1.6" stroke-linecap="round"/><path d="M9 18.8a6.8 6.8 0 0 1 11-5.3v5.3H9z" fill="#64748B" stroke="#CBD5E1" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+
+  // 화면에 그리는 아이콘. 필라테스만 SVG 이고 나머지는 이모지 그대로.
+  // (SVG 는 escapeHtml 을 거치면 글자로 보이므로 여기서 완성된 HTML 로 돌려준다)
+  function sportIconHtml(sp) {
+    if (sp && sp.id === "pilates") return PILATES_ICON_SVG;
+    return escapeHtml(sp && sp.emoji ? sp.emoji : "💪");
+  }
 
   function todayStr() {
     const d = new Date();
@@ -35,6 +46,11 @@
     formSets: [],
     formYogaStyle: "",
     formYogaFocus: [],
+    formPilatesClass: "",
+    formPilatesEquip: [],
+    formPilatesEquipCustom: "",
+    formPilatesCustomOpen: false,
+    formPilatesFocus: [],
     manualModePicked: false,
     confirmDeleteId: null,
     confirmSheetDelete: false,
@@ -140,6 +156,15 @@
       yogaStyle: String(raw.yogaStyle || "").trim(),
       yogaFocus: Array.isArray(raw.yogaFocus)
         ? raw.yogaFocus.map((v) => String(v == null ? "" : v).trim()).filter(Boolean)
+        : [],
+      // 필라테스: 수업 형태 한 가지 + 기구 여러 개 + 집중 부위 여러 개. 예전 기록·백업에는 비어 있게 읽는다.
+      pilatesClassType: String(raw.pilatesClassType || "").trim(),
+      pilatesEquipments: Array.isArray(raw.pilatesEquipments)
+        ? raw.pilatesEquipments.map((v) => String(v == null ? "" : v).trim()).filter(Boolean)
+        : [],
+      pilatesEquipmentCustom: String(raw.pilatesEquipmentCustom || "").trim(),
+      pilatesFocus: Array.isArray(raw.pilatesFocus)
+        ? raw.pilatesFocus.map((v) => String(v == null ? "" : v).trim()).filter(Boolean)
         : [],
       place: String(raw.place || ""),
       intensity: String(raw.intensity || ""),
@@ -921,7 +946,8 @@
     "weight training": "fitness", weighttraining: "fitness", workout: "fitness", "strength training": "fitness",
     strength: "fitness", crossfit: "fitness", "헬스": "fitness", "근력 운동": "fitness", "근력운동": "fitness",
     "웨이트 트레이닝": "fitness", "실내 근력 운동": "fitness",
-    yoga: "yoga", "요가": "yoga", vinyasa: "yoga", hatha: "yoga", ashtanga: "yoga", "power yoga": "yoga"
+    yoga: "yoga", "요가": "yoga", vinyasa: "yoga", hatha: "yoga", ashtanga: "yoga", "power yoga": "yoga",
+    pilates: "pilates", "필라테스": "pilates", reformer: "pilates", "리포머": "pilates", "pilates reformer": "pilates"
   };
 
   function sportFromType(typeRaw) {
@@ -932,6 +958,7 @@
     if (/tennis|테니스/.test(key)) return { sport: "tennis", customSport: "" };
     if (/badminton|배드민턴/.test(key)) return { sport: "badminton", customSport: "" };
     if (/yoga|요가|vinyasa|hatha|ashtanga/.test(key)) return { sport: "yoga", customSport: "" };
+    if (/pilates|필라테스|reformer/.test(key)) return { sport: "pilates", customSport: "" };
     if (/soccer|football|축구/.test(key)) return { sport: "soccer", customSport: "" };
     if (/weight|strength|workout|헬스|근력|crossfit|circuit/.test(key)) return { sport: "fitness", customSport: "" };
     return { sport: "other", customSport: raw };
@@ -1507,6 +1534,23 @@
     return [style, focus.length ? focus.join(", ") : ""].filter(Boolean).join(" · ");
   }
 
+  // 필라테스 표기: 수업 형태 / 기구 / 집중 부위를 각각 태그로 나눠 붙인다.
+  function pilatesParts(w) {
+    const cls = String(w.pilatesClassType || "").trim();
+    const equip = (Array.isArray(w.pilatesEquipments) ? w.pilatesEquipments : [])
+      .map((v) => String(v == null ? "" : v).trim()).filter(Boolean);
+    const custom = String(w.pilatesEquipmentCustom || "").trim();
+    if (custom && !equip.includes(custom)) equip.push(custom);
+    const focus = (Array.isArray(w.pilatesFocus) ? w.pilatesFocus : [])
+      .map((v) => String(v == null ? "" : v).trim()).filter(Boolean);
+    return { cls, equip, focus };
+  }
+
+  function pilatesTagText(w) {
+    const p = pilatesParts(w);
+    return [p.cls, p.equip.join(", "), p.focus.join(", ")].filter(Boolean).join(" · ");
+  }
+
   /* ---------------- Calendar ---------------- */
   function sportCalEmoji(w) {
     const sp = sportMap[w.sport] || sportMap.other;
@@ -1526,27 +1570,27 @@
     return [wins ? `${wins}승` : "", draws ? `${draws}무` : "", losses ? `${losses}패` : ""].join("");
   }
 
+  // 달력 칸 문구: 아이콘은 그리는 쪽에서 붙이고, 여기서는 글자만 돌려준다.
   function calEventText(w) {
-    const mark = sportCalEmoji(w);
-    if (w.status === "plan") return { text: `${mark} 예정`, plan: true };
+    if (w.status === "plan") return { text: "예정", plan: true };
     // 헬스는 세트 수 대신 운동 시간을 보여 준다. (아래 시간 표기로 내려간다)
     if (w.sport === "running") {
       const km = Number(w.distance) || 0;
-      if (km > 0) return { text: `${mark} ${Number(km.toFixed(2))}km`, plan: false };
+      if (km > 0) return { text: `${Number(km.toFixed(2))}km`, plan: false };
     }
     if (w.sport === "tennis" || w.sport === "badminton") {
       const rec = matchRecordShort(getItemMatches(w));
-      if (rec) return { text: `${mark} ${rec}`, plan: false };
+      if (rec) return { text: rec, plan: false };
     }
     if (w.sport === "soccer") {
       const ms = getItemMatches(w);
       if (ms.length) {
         const txt = matchScoreText(ms[0]);
-        if (txt && txt !== "vs") return { text: `${mark} ${txt}`, plan: false };
+        if (txt && txt !== "vs") return { text: txt, plan: false };
       }
     }
     const d = durShort(w.duration);
-    return { text: d ? `${mark} ${d}` : mark, plan: false };
+    return { text: d || "", plan: false };
   }
 
   function renderCalendar(all) {
@@ -1604,7 +1648,8 @@
         const sp = sportMap[w.sport] || sportMap.other;
         const ev = calEventText(w);
         const color = ev.plan ? "var(--accent)" : sp.color;
-        return `<span class="cal-ev${ev.plan ? " plan" : ""}" style="--c:${color}">${escapeHtml(ev.text)}</span>`;
+        const tail = ev.text ? ` ${escapeHtml(ev.text)}` : "";
+        return `<span class="cal-ev${ev.plan ? " plan" : ""}" style="--c:${color}">${sportIconHtml(sp)}${tail}</span>`;
       };
       let evs = "";
       let more = "";
@@ -1681,6 +1726,12 @@
       const yogaTag = yogaTagText(w);
       if (yogaTag) tags.push(`<span class="tag">${escapeHtml(yogaTag)}</span>`);
     }
+    if (!isPlan && w.sport === "pilates") {
+      const p = pilatesParts(w);
+      if (p.cls) tags.push(`<span class="tag">${escapeHtml(p.cls)}</span>`);
+      if (p.equip.length) tags.push(`<span class="tag">${escapeHtml(p.equip.join(" · "))}</span>`);
+      if (p.focus.length) tags.push(`<span class="tag">${escapeHtml(p.focus.join(" · "))}</span>`);
+    }
 
     let val = "";
     let sub = "";
@@ -1704,7 +1755,7 @@
 
     const row = `
       <div class="entry" data-open="${escapeHtml(w.id)}" role="button" tabindex="0" style="--s:${sp.soft}">
-        <span class="entry-ico" aria-hidden="true">${sp.emoji}</span>
+        <span class="entry-ico" aria-hidden="true">${sportIconHtml(sp)}</span>
         <div class="entry-main">
           <div class="entry-title">${escapeHtml(label)}${w.place ? `<span class="entry-place"> · ${escapeHtml(w.place)}</span>` : ""}</div>
           ${tags.length ? `<div class="entry-tags">${tags.join("")}</div>` : ""}
@@ -1872,7 +1923,7 @@
       return `
         <button class="sport-card ${isSelected ? "selected" : ""}${cnt === 0 ? " is-zero" : ""}" type="button" data-sport="${sp.id}" style="--sport-color:${sp.color};--sport-soft:${sp.soft};">
           <div class="sport-card-top">
-            <span class="sport-card-name">${sp.emoji} ${sp.name}</span>
+            <span class="sport-card-name">${sportIconHtml(sp)} ${sp.name}</span>
             <span class="sport-card-cnt">${cnt}회</span>
           </div>
           <div class="sport-card-meta">${detail}</div>
@@ -1910,7 +1961,7 @@
     ];
     filterStrip.innerHTML = chips.map((c) => {
       const cnt = c.id === "all" ? periodAll.length : (countBySport[c.id] || 0);
-      return `<button class="filter-chip ${state.filterSport === c.id ? "active" : ""}" type="button" data-filter="${c.id}">${c.emoji} ${c.name} ${cnt}</button>`;
+      return `<button class="filter-chip ${state.filterSport === c.id ? "active" : ""}" type="button" data-filter="${c.id}">${sportIconHtml(c)} ${c.name} ${cnt}</button>`;
     }).join("");
 
     filterStrip.querySelectorAll(".filter-chip").forEach((btn) => {
@@ -1930,7 +1981,7 @@
       filtered = filtered.filter((w) => {
         const matchFields = getItemMatches(w).flatMap((m) => [m.myTeam, m.opponent, m.score]);
         const setFields = getItemSets(w).map((s) => s.exercise);
-        return [w.memo, w.place, w.score, w.customSport, w.yogaStyle, ...(Array.isArray(w.yogaFocus) ? w.yogaFocus : []), sportMap[w.sport]?.name, ...matchFields, ...setFields]
+        return [w.memo, w.place, w.score, w.customSport, w.yogaStyle, ...(Array.isArray(w.yogaFocus) ? w.yogaFocus : []), w.pilatesClassType, ...(Array.isArray(w.pilatesEquipments) ? w.pilatesEquipments : []), w.pilatesEquipmentCustom, ...(Array.isArray(w.pilatesFocus) ? w.pilatesFocus : []), sportMap[w.sport]?.name, ...matchFields, ...setFields]
           .filter(Boolean)
           .some((v) => String(v).toLowerCase().includes(q));
       });
@@ -2420,7 +2471,7 @@
   function renderSportPicker() {
     sportPicker.innerHTML = orderedSportsByCount().map((sp) => `
       <button class="sport-opt ${state.formSport === sp.id ? "active" : ""}" type="button" data-sp="${sp.id}" style="--sport-color:${sp.color};--sport-soft:${sp.soft};">
-        ${sp.emoji} ${sp.name}
+        ${sportIconHtml(sp)} ${sp.name}
       </button>
     `).join("");
 
@@ -2477,6 +2528,46 @@
     }
   }
 
+  /* ---------------- 필라테스 수업 형태 · 기구 · 집중 부위 ---------------- */
+  const PILATES_CLASS_OPTIONS = ["1:1 개인", "듀엣", "그룹"];
+  const PILATES_EQUIP_OPTIONS = ["리포머", "캐딜락", "체어", "바렐", "매트", "기구 복합"];
+  const PILATES_FOCUS_OPTIONS = ["코어", "척추·자세", "골반·하체", "어깨·등", "전신"];
+  const PILATES_CUSTOM = "__custom__";
+
+  function pilatesChipHtml(kind, name, on, label) {
+    const attr = kind === "class" ? "data-pilates-class" : (kind === "equip" ? "data-pilates-equip" : "data-pilates-focus");
+    return `<button class="pilates-chip${on ? " active" : ""}" type="button" ${attr}="${escapeHtml(name)}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(label || name)}</button>`;
+  }
+
+  function renderPilatesUI() {
+    const clsBox = document.getElementById("pilatesClassChips");
+    if (clsBox) {
+      const picked = String(state.formPilatesClass || "");
+      clsBox.innerHTML = PILATES_CLASS_OPTIONS.map((name) => pilatesChipHtml("class", name, picked === name)).join("");
+    }
+
+    const eqBox = document.getElementById("pilatesEquipChips");
+    if (eqBox) {
+      const picked = Array.isArray(state.formPilatesEquip) ? state.formPilatesEquip : [];
+      const extra = picked.filter((n) => !PILATES_EQUIP_OPTIONS.includes(n));
+      const customOpen = !!state.formPilatesCustomOpen || String(state.formPilatesEquipCustom || "").trim() !== "";
+      eqBox.innerHTML = PILATES_EQUIP_OPTIONS.concat(extra)
+        .map((name) => pilatesChipHtml("equip", name, picked.includes(name)))
+        .join("") + pilatesChipHtml("equip", PILATES_CUSTOM, customOpen, "직접 입력");
+      const inp = document.getElementById("pilatesEquipCustom");
+      if (inp) inp.style.display = customOpen ? "block" : "none";
+    }
+
+    const focusBox = document.getElementById("pilatesFocusChips");
+    if (focusBox) {
+      const picked = Array.isArray(state.formPilatesFocus) ? state.formPilatesFocus : [];
+      const extra = picked.filter((n) => !PILATES_FOCUS_OPTIONS.includes(n));
+      focusBox.innerHTML = PILATES_FOCUS_OPTIONS.concat(extra)
+        .map((name) => pilatesChipHtml("focus", name, picked.includes(name)))
+        .join("");
+    }
+  }
+
   function setModeUI(mode) {
     state.formMode = mode;
     document.querySelectorAll(".mode-btn").forEach((b) => {
@@ -2491,6 +2582,7 @@
     const isMatchSport = state.formSport === "tennis" || state.formSport === "badminton" || state.formSport === "soccer";
     const isFitness = state.formSport === "fitness";
     const isYoga = state.formSport === "yoga";
+    const isPilates = state.formSport === "pilates";
     const isOther = state.formSport === "other";
 
     document.getElementById("timeRangeField").style.display = "grid";
@@ -2502,6 +2594,10 @@
     document.getElementById("yogaField").style.display = (!isPlan && isYoga) ? "block" : "none";
     document.getElementById("yogaFocusField").style.display = (!isPlan && isYoga) ? "block" : "none";
     document.getElementById("customSportField").style.display = isOther ? "block" : "none";
+    document.getElementById("pilatesClassField").style.display = (!isPlan && isPilates) ? "block" : "none";
+    document.getElementById("pilatesEquipmentField").style.display = (!isPlan && isPilates) ? "block" : "none";
+    document.getElementById("pilatesFocusField").style.display = (!isPlan && isPilates) ? "block" : "none";
+    renderPilatesUI();
     // 러닝 사진 OCR 배너는 종목이 러닝일 때만 종목 칩 바로 아래에 보인다.
     const ocrBannerEl = document.getElementById("ocrBanner");
     if (ocrBannerEl) ocrBannerEl.hidden = !isRun;
@@ -3465,7 +3561,7 @@
           return `
             <button class="place-ac-item" type="button" data-ac-place="${escapeHtml(m.place)}">
               <span>${escapeHtml(m.place)}</span>
-              <span class="place-ac-tag">${sp.emoji} ${sp.name}</span>
+              <span class="place-ac-tag">${sportIconHtml(sp)} ${sp.name}</span>
             </button>
           `;
         }).join("");
@@ -3509,6 +3605,14 @@
     document.getElementById("yogaStyleCustom").value = "";
     document.getElementById("yogaStyleCustom").style.display = "none";
     renderYogaFocusUI();
+    state.formPilatesClass = "";
+    state.formPilatesEquip = [];
+    state.formPilatesEquipCustom = "";
+    state.formPilatesCustomOpen = false;
+    state.formPilatesFocus = [];
+    document.getElementById("pilatesEquipCustom").value = "";
+    document.getElementById("pilatesEquipCustom").style.display = "none";
+    renderPilatesUI();
     renderMatchesUI();
     resetOcrBanner();
     setModeUI(defaultMode);
@@ -3560,6 +3664,15 @@
     state.formYogaStyle = yogaStyle;
     state.formYogaFocus = Array.isArray(w.yogaFocus) ? w.yogaFocus.slice() : [];
     renderYogaFocusUI();
+    // 필라테스: 저장된 수업 형태 · 기구 · 직접 입력값 · 집중 부위를 그대로 되살린다.
+    const pCustom = String(w.pilatesEquipmentCustom || "").trim();
+    state.formPilatesClass = String(w.pilatesClassType || "").trim();
+    state.formPilatesEquip = Array.isArray(w.pilatesEquipments) ? w.pilatesEquipments.slice() : [];
+    state.formPilatesEquipCustom = pCustom;
+    state.formPilatesCustomOpen = !!pCustom;
+    state.formPilatesFocus = Array.isArray(w.pilatesFocus) ? w.pilatesFocus.slice() : [];
+    document.getElementById("pilatesEquipCustom").value = pCustom;
+    renderPilatesUI();
     renderMatchesUI();
     resetOcrBanner();
     setModeUI(convertToDone ? "done" : (w.status === "plan" ? "plan" : "done"));
@@ -3681,6 +3794,69 @@
     renderYogaFocusUI();
   });
 
+  // 필라테스 수업 형태: 하나만 선택, 다시 누르면 해제
+  document.getElementById("pilatesClassChips").addEventListener("click", (e) => {
+    const t = e && e.target;
+    let btn = t && t.dataset && t.dataset.pilatesClass ? t : null;
+    if (!btn && t && typeof t.closest === "function") btn = t.closest("[data-pilates-class]");
+    if (!btn) return;
+    const name = btn.dataset.pilatesClass;
+    state.formPilatesClass = state.formPilatesClass === name ? "" : name;
+    renderPilatesUI();
+  });
+
+  // 필라테스 기구 · 방식: 여러 개 토글 (직접 입력은 입력칸을 연다)
+  document.getElementById("pilatesEquipChips").addEventListener("click", (e) => {
+    const t = e && e.target;
+    let btn = t && t.dataset && t.dataset.pilatesEquip ? t : null;
+    if (!btn && t && typeof t.closest === "function") btn = t.closest("[data-pilates-equip]");
+    if (!btn) return;
+    const name = btn.dataset.pilatesEquip;
+    const inp = document.getElementById("pilatesEquipCustom");
+    if (name === PILATES_CUSTOM) {
+      const open = !(state.formPilatesCustomOpen || String(state.formPilatesEquipCustom || "").trim() !== "");
+      state.formPilatesCustomOpen = open;
+      if (!open) {
+        state.formPilatesEquipCustom = "";
+        if (inp) inp.value = "";
+      }
+      // 칩을 다시 그려 입력칸을 먼저 보이게 한 뒤에 커서를 넣는다. (숨은 칸에는 포커스가 안 간다)
+      renderPilatesUI();
+      if (open && inp) {
+        try { inp.focus(); } catch (err) {}
+      }
+      return;
+    }
+    const picked = Array.isArray(state.formPilatesEquip) ? state.formPilatesEquip.slice() : [];
+    const at = picked.indexOf(name);
+    if (at >= 0) picked.splice(at, 1);
+    else picked.push(name);
+    // 저장·표시 순서는 칩 순서로 고정한다.
+    const order = PILATES_EQUIP_OPTIONS.concat(picked.filter((n) => !PILATES_EQUIP_OPTIONS.includes(n)));
+    state.formPilatesEquip = order.filter((n) => picked.includes(n));
+    renderPilatesUI();
+  });
+
+  document.getElementById("pilatesEquipCustom").addEventListener("input", (e) => {
+    state.formPilatesEquipCustom = String(e.target.value || "").trim();
+  });
+
+  // 필라테스 집중 부위: 여러 개 토글
+  document.getElementById("pilatesFocusChips").addEventListener("click", (e) => {
+    const t = e && e.target;
+    let btn = t && t.dataset && t.dataset.pilatesFocus ? t : null;
+    if (!btn && t && typeof t.closest === "function") btn = t.closest("[data-pilates-focus]");
+    if (!btn) return;
+    const name = btn.dataset.pilatesFocus;
+    const picked = Array.isArray(state.formPilatesFocus) ? state.formPilatesFocus.slice() : [];
+    const at = picked.indexOf(name);
+    if (at >= 0) picked.splice(at, 1);
+    else picked.push(name);
+    const order = PILATES_FOCUS_OPTIONS.concat(picked.filter((n) => !PILATES_FOCUS_OPTIONS.includes(n)));
+    state.formPilatesFocus = order.filter((n) => picked.includes(n));
+    renderPilatesUI();
+  });
+
   document.getElementById("workoutForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const existingId = document.getElementById("editId").value;
@@ -3700,6 +3876,7 @@
     const isMatchSport = state.formSport === "tennis" || state.formSport === "badminton" || state.formSport === "soccer";
     const isFitness = state.formSport === "fitness";
     const isYoga = state.formSport === "yoga";
+    const isPilates = state.formSport === "pilates";
     const yogaSelVal = document.getElementById("yogaStyleSelect").value;
     const yogaStyleVal = yogaSelVal === YOGA_CUSTOM
       ? document.getElementById("yogaStyleCustom").value.trim()
@@ -3746,6 +3923,10 @@
       sets: cleanedSets,
       yogaStyle: (!isPlan && isYoga) ? yogaStyleVal : "",
       yogaFocus: (!isPlan && isYoga) ? (Array.isArray(state.formYogaFocus) ? state.formYogaFocus.slice() : []) : [],
+      pilatesClassType: (!isPlan && isPilates) ? String(state.formPilatesClass || "").trim() : "",
+      pilatesEquipments: (!isPlan && isPilates) ? (Array.isArray(state.formPilatesEquip) ? state.formPilatesEquip.slice() : []) : [],
+      pilatesEquipmentCustom: (!isPlan && isPilates) ? document.getElementById("pilatesEquipCustom").value.trim() : "",
+      pilatesFocus: (!isPlan && isPilates) ? (Array.isArray(state.formPilatesFocus) ? state.formPilatesFocus.slice() : []) : [],
       place: document.getElementById("placeInput").value.trim(),
       intensity: isPlan ? "" : prevIntensity,
       memo: document.getElementById("memoInput").value.trim(),
