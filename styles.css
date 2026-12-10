@@ -2960,3 +2960,384 @@ html, body { background: #000; }
 @media (min-width: 600px) {
   .app-shell { border-left: 0; border-right: 0; }
 }
+
+/* ================================================================
+   v1.2.1 — 크로스핏(WOD) 기록
+   방식(AMRAP · FOR TIME · EMOM · TABATA)을 고르면 그 방식의 입력 칸만 열린다.
+   포인트 컬러 #FF453A, 입력 칸은 v1.2.0 인풋 톤(#1C1C1E) 위의 #000 박스.
+   ================================================================ */
+:root {
+  --crossfit: #FF453A;
+  --crossfit-soft: rgba(255, 69, 58, 0.16);
+}
+
+.wod-modes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.wod-mode {
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  padding: 11px 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wod-mode.active {
+  background: var(--crossfit);
+  color: #FFFFFF;
+}
+
+.wod-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 9px;
+}
+
+.wod-empty {
+  margin: 0;
+  padding: 13px 14px;
+  border-radius: 13px;
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.wod-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.wod-head-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.wod-head-hint {
+  font-size: 10.5px;
+  color: #6E6E73;
+  letter-spacing: -0.01em;
+  text-align: right;
+}
+
+.wod-add-link {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--crossfit);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.wod-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 12px 9px;
+  border-radius: 13px;
+  background: var(--surface-2);
+}
+
+.wod-box-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wod-box-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.wod-input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  padding: 0;
+  outline: none;
+}
+
+.wod-input::placeholder {
+  color: #6E6E73;
+  font-weight: 500;
+  opacity: 1;
+}
+
+.wod-box:focus-within {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 69, 58, 0.55);
+}
+
+.wod-unit {
+  flex: 0 0 auto;
+  font-style: normal;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.wod-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.wod-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.wod-moves {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wod-move {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.wod-move-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wod-move-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 6px;
+}
+
+.wod-inp {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: #000000;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  padding: 9px 11px;
+  outline: none;
+}
+
+.wod-inp::placeholder {
+  color: #6E6E73;
+  font-weight: 500;
+  opacity: 1;
+}
+
+.wod-inp:focus {
+  border-color: rgba(255, 69, 58, 0.55);
+}
+
+/* 중량 칸은 단위(kg)를 늘 보이게 — 값이 없을 때도 무게 칸임을 알 수 있다 */
+.wod-inp-box {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: #000000;
+  padding-right: 10px;
+}
+
+.wod-inp-box .wod-inp {
+  border: 0;
+  background: transparent;
+  padding: 9px 6px 9px 11px;
+}
+
+.wod-inp-box:focus-within {
+  border-color: rgba(255, 69, 58, 0.55);
+}
+
+.wod-inp-box .wod-unit {
+  font-size: 12px;
+}
+
+.wod-inp-w {
+  flex: 0 0 92px;
+  width: 92px;
+}
+
+.wod-min {
+  flex: 0 0 auto;
+  min-width: 28px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--crossfit);
+  letter-spacing: -0.02em;
+}
+
+.wod-x {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-3);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.wod-x:active {
+  background: #2C2C2E;
+  color: #FFFFFF;
+}
+
+.wod-add {
+  width: 100%;
+  border: 0;
+  border-radius: 13px;
+  background: var(--surface-2);
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 11px;
+  cursor: pointer;
+}
+
+.wod-add:active {
+  background: #2C2C2E;
+}
+
+.wod-seg {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.wod-seg-btn {
+  border: 1px solid transparent;
+  border-radius: 13px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 12px 4px;
+  cursor: pointer;
+}
+
+.wod-seg-btn.active {
+  border-color: rgba(48, 209, 88, 0.5);
+  background: rgba(48, 209, 88, 0.14);
+  color: #FFFFFF;
+}
+
+.wod-sets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.wod-set {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 7px 9px 6px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.wod-set-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.wod-set .wod-input {
+  font-size: 16px;
+}
+
+.wod-total {
+  align-self: flex-end;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.wod-total b {
+  color: var(--crossfit);
+  font-weight: 800;
+}
+
+.wod-hint {
+  margin: -3px 2px 0;
+  font-size: 11px;
+  color: #6E6E73;
+  line-height: 1.4;
+}
+
+/* 크로스핏은 목록 태그도 포인트 컬러로 (다른 종목 태그는 그대로) */
+.tag.wod {
+  color: var(--crossfit);
+}
+
+/* 시트의 .field label 규칙(블록·아래 여백·작은 글씨)이 WOD 칸 안까지 닿지 않게 한다 */
+#wodPanel label {
+  display: block;
+  margin-bottom: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+
+#wodPanel .wod-box,
+#wodPanel .wod-set {
+  display: flex;
+  flex-direction: column;
+}
+
+#wodPanel .wod-inp-box {
+  display: flex;
+  align-items: center;
+}

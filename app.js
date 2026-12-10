@@ -7,11 +7,12 @@
     { id: "fitness", name: "헬스", emoji: "🏋️", color: "var(--fitness)", soft: "var(--fitness-soft)" },
     { id: "yoga", name: "요가", emoji: "🧘", color: "var(--yoga)", soft: "var(--yoga-soft)" },
     { id: "pilates", name: "필라테스", emoji: "🩰", color: "var(--pilates)", soft: "var(--pilates-soft)" },
+    { id: "crossfit", name: "크로스핏", emoji: "🔥", color: "var(--crossfit)", soft: "var(--crossfit-soft)" },
     { id: "soccer", name: "축구", emoji: "⚽", color: "var(--soccer)", soft: "var(--soccer-soft)" },
     { id: "other", name: "기타", emoji: "💪", color: "var(--other)", soft: "var(--other-soft)" }
   ];
 
-  const SPORT_SHORT = { tennis: "테니스", badminton: "배드", running: "러닝", fitness: "헬스", yoga: "요가", pilates: "필라", soccer: "축구", other: "기타" };
+  const SPORT_SHORT = { tennis: "테니스", badminton: "배드", running: "러닝", fitness: "헬스", yoga: "요가", pilates: "필라", crossfit: "크로스", soccer: "축구", other: "기타" };
   const RES_LABEL = { win: "승", loss: "패", draw: "무" };
   const WEEKDAY_KO = ["일", "월", "화", "수", "목", "금", "토"];
 
@@ -51,6 +52,8 @@
     formPilatesEquipCustom: "",
     formPilatesCustomOpen: false,
     formPilatesFocus: [],
+    formCrossfitType: "",
+    formWod: emptyWod(),
     manualModePicked: false,
     confirmDeleteId: null,
     confirmSheetDelete: false,
@@ -166,6 +169,12 @@
       pilatesFocus: Array.isArray(raw.pilatesFocus)
         ? raw.pilatesFocus.map((v) => String(v == null ? "" : v).trim()).filter(Boolean)
         : [],
+      // 크로스핏: WOD 방식과 방식별 세부 기록. 예전 기록·백업에는 없으므로 비어 있게 읽는다.
+      crossfitType: WOD_TYPES.includes(String(raw.crossfitType || "")) ? String(raw.crossfitType) : "",
+      wod: (function () {
+        const wod = normalizeWod(raw.wod, raw.crossfitType);
+        return wod.type ? wod : null;
+      })(),
       place: String(raw.place || ""),
       intensity: String(raw.intensity || ""),
       memo: String(raw.memo || ""),
@@ -1553,6 +1562,419 @@
     return [p.cls, p.equip.join(", "), p.focus.join(", ")].filter(Boolean).join(" · ");
   }
 
+  /* ---------------- 크로스핏 WOD ---------------- */
+  // 크로스핏은 방식(AMRAP·FOR TIME·EMOM·TABATA)마다 기록하는 항목이 달라서,
+  // 고른 방식의 입력 칸만 그린다. 저장은 item.crossfitType(방식)과
+  // item.wod(방식별 세부 값) 두 곳에 하고, 나머지 종목은 예전 그대로 둔다.
+  const WOD_TYPES = ["amrap", "fortime", "emom", "tabata"];
+  const WOD_LABEL = { amrap: "AMRAP", fortime: "FOR TIME", emom: "EMOM", tabata: "TABATA" };
+  const WOD_MOVE_HINT = {
+    amrap: "이름 · 목표 횟수 · 중량(선택)",
+    fortime: "이름 · 목표 횟수 · 중량(선택)",
+    emom: "분 · 종목 · 횟수 · 중량(선택)",
+    tabata: "이름 · 중량(선택)"
+  };
+
+  function emptyWodMove() {
+    return { name: "", reps: "", weight: "", minute: "" };
+  }
+
+  function emptyWod() {
+    return {
+      minutes: "",     // AMRAP 운동 시간 · EMOM 총 운동 시간(분)
+      cycle: "",       // EMOM 반복 주기(분)
+      moves: [emptyWodMove()],
+      rounds: "",      // AMRAP 완료 라운드
+      extraReps: "",   // AMRAP 마지막 라운드 추가 수행 횟수
+      completed: true, // FOR TIME 완료 여부 · EMOM 전체 완료 여부
+      timeMin: "",     // FOR TIME 완료 시간(분)
+      timeSec: "",     // FOR TIME 완료 시간(초)
+      timeCap: "",     // FOR TIME 제한 시간(분, 선택)
+      workSec: "20",   // TABATA 운동 시간(초)
+      restSec: "10",   // TABATA 휴식 시간(초)
+      setCount: "8",   // TABATA 총 세트 수
+      setReps: ["", "", "", "", "", "", "", ""]
+    };
+  }
+
+  // 저장된 값(백업 파일 · 클라우드 · 미니앱 SQLite)을 화면이 기대하는 모양으로 맞춘다.
+  function normalizeWod(raw, typeRaw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const typeText = String(typeRaw || src.type || "");
+    const type = WOD_TYPES.includes(typeText) ? typeText : "";
+    const text = (v) => (v === undefined || v === null ? "" : String(v)).trim();
+    const moves = Array.isArray(src.moves)
+      ? src.moves
+          .filter((m) => m && typeof m === "object")
+          .map((m) => ({ name: text(m.name), reps: text(m.reps), weight: text(m.weight), minute: text(m.minute) }))
+          .filter((m) => m.name || m.reps || m.weight || m.minute)
+      : [];
+    const setReps = Array.isArray(src.setReps) ? src.setReps.map(text) : [];
+    return {
+      type,
+      minutes: text(src.minutes),
+      cycle: text(src.cycle),
+      moves,
+      rounds: text(src.rounds),
+      extraReps: text(src.extraReps),
+      completed: src.completed === false ? false : true,
+      timeMin: text(src.timeMin),
+      timeSec: text(src.timeSec),
+      timeCap: text(src.timeCap),
+      workSec: text(src.workSec) || (type === "tabata" ? "20" : ""),
+      restSec: text(src.restSec) || (type === "tabata" ? "10" : ""),
+      setCount: text(src.setCount) || (type === "tabata" ? "8" : ""),
+      setReps
+    };
+  }
+
+  function wodOf(w) {
+    return w && w.wod && typeof w.wod === "object" ? w.wod : {};
+  }
+
+  // 종목 이름만 중복 없이 — 목록 태그에 쓴다.
+  function wodMoveNames(w) {
+    const out = [];
+    const moves = Array.isArray(wodOf(w).moves) ? wodOf(w).moves : [];
+    moves.forEach((m) => {
+      const name = String(m && m.name ? m.name : "").trim();
+      if (name && out.indexOf(name) === -1) out.push(name);
+    });
+    return out;
+  }
+
+  // 목록 태그용 종목 요약: "버피 10 · 푸시업 15 외 1종"
+  function wodMoveSummary(w) {
+    const moves = Array.isArray(wodOf(w).moves) ? wodOf(w).moves : [];
+    const parts = [];
+    moves.forEach((m) => {
+      const name = String(m && m.name ? m.name : "").trim();
+      if (!name) return;
+      const reps = String(m.reps || "").trim();
+      parts.push(reps ? `${name} ${reps}` : name);
+    });
+    if (!parts.length) return "";
+    if (parts.length <= 2) return parts.join(" · ");
+    return `${parts.slice(0, 2).join(" · ")} 외 ${parts.length - 2}종`;
+  }
+
+  function wodClockText(w) {
+    const wod = wodOf(w);
+    const hasMin = String(wod.timeMin || "").trim() !== "";
+    const hasSec = String(wod.timeSec || "").trim() !== "";
+    if (!hasMin && !hasSec) return "";
+    return `${pad2(Number(wod.timeMin) || 0)}:${pad2(Number(wod.timeSec) || 0)}`;
+  }
+
+  function wodSetCountOf(w) {
+    const wod = wodOf(w);
+    const n = Number(wod.setCount);
+    if (n > 0) return n;
+    const reps = Array.isArray(wod.setReps) ? wod.setReps : [];
+    return reps.filter((v) => String(v == null ? "" : v).trim() !== "").length || 8;
+  }
+
+  function wodSetTotal(w) {
+    const reps = Array.isArray(wodOf(w).setReps) ? wodOf(w).setReps : [];
+    const n = wodSetCountOf(w);
+    return reps.slice(0, n).reduce((acc, v) => acc + (Number(v) || 0), 0);
+  }
+
+  // 목록 요약: 방식 + 핵심 결과 (AMRAP 5R+7 / FOR TIME 08:42 / EMOM 10분 / TABATA 8세트 77회)
+  function wodSummaryText(w) {
+    const type = String(w.crossfitType || "");
+    const label = WOD_LABEL[type];
+    if (!label) return "";
+    const wod = wodOf(w);
+    if (type === "amrap") {
+      const rounds = String(wod.rounds || "").trim();
+      const extra = String(wod.extraReps || "").trim();
+      if (rounds) return `${label} ${rounds}R${extra ? `+${extra}` : ""}`;
+      const mins = String(wod.minutes || "").trim();
+      return mins ? `${label} ${mins}분` : label;
+    }
+    if (type === "fortime") {
+      const clock = wodClockText(w);
+      const missed = wod.completed === false ? " 미완료" : "";
+      if (!clock) return `${label}${missed}`;
+      return `${label} ${clock}${missed}`;
+    }
+    if (type === "emom") {
+      const mins = String(wod.minutes || "").trim();
+      const base = mins ? `${label} ${mins}분` : label;
+      return wod.completed === false ? `${base} 일부 미완료` : base;
+    }
+    const total = wodSetTotal(w);
+    return `${label} ${wodSetCountOf(w)}세트${total ? ` ${total}회` : ""}`;
+  }
+
+  // 달력 칸은 좁아서 핵심 결과만 (5R+7 / 08:42 / 10분 / 8세트)
+  function wodCalText(w) {
+    const type = String(w.crossfitType || "");
+    if (!WOD_LABEL[type]) return "";
+    const wod = wodOf(w);
+    if (type === "amrap") {
+      const rounds = String(wod.rounds || "").trim();
+      const extra = String(wod.extraReps || "").trim();
+      if (rounds) return `${rounds}R${extra ? `+${extra}` : ""}`;
+      const mins = String(wod.minutes || "").trim();
+      return mins ? `${mins}분` : "";
+    }
+    if (type === "fortime") return wodClockText(w);
+    if (type === "emom") {
+      const mins = String(wod.minutes || "").trim();
+      return mins ? `${mins}분` : "";
+    }
+    return `${wodSetCountOf(w)}세트`;
+  }
+
+  /* ---------------- 크로스핏 입력 폼 ---------------- */
+  // 값은 state.formWod 에 두고 화면은 그 값을 그린다. 글자를 칠 때는 다시 그리지 않아
+  // 커서가 튀지 않고, 행을 더하거나 지울 때만 그 부분만 다시 그린다.
+  const WOD_SET_PH = ["예: 12", "예: 11", "예: 10", "예: 10", "예: 9", "예: 9", "예: 8", "예: 8"];
+
+  function wodVal(v) {
+    return escapeHtml(v == null ? "" : String(v));
+  }
+
+  function wodBoxHtml(key, label, value, placeholder, unit, inputMode) {
+    return `<label class="wod-box">
+      <span class="wod-box-label">${escapeHtml(label)}</span>
+      <span class="wod-box-line"><input class="wod-input" type="text" inputmode="${inputMode || "numeric"}" data-wod-field="${key}" value="${wodVal(value)}" placeholder="${escapeHtml(placeholder)}" maxlength="12" aria-label="${escapeHtml(label)}" />${unit ? `<i class="wod-unit">${escapeHtml(unit)}</i>` : ""}</span>
+    </label>`;
+  }
+
+  function wodHeadHtml(title, hint, withAdd) {
+    const right = withAdd
+      ? `<button class="wod-add-link" type="button" data-wod-add="move">＋ 종목 추가</button>`
+      : (hint ? `<span class="wod-head-hint">${escapeHtml(hint)}</span>` : "");
+    return `<div class="wod-head"><span class="wod-head-title">${escapeHtml(title)}</span>${right}</div>`;
+  }
+
+  function wodMoveHtml(m, i, type) {
+    const isEmom = type === "emom";
+    const isTabata = type === "tabata";
+    const minute = isEmom ? `<span class="wod-min">${escapeHtml(String(i + 1))}분</span>` : "";
+    const nameAttr = `data-wod-move="${i}" data-wod-key="name"`;
+    if (isTabata) {
+      return `<div class="wod-move">
+        <div class="wod-move-line">${minute}<input class="wod-inp" type="text" ${nameAttr} value="${wodVal(m.name)}" placeholder="예: 버피" maxlength="24" aria-label="종목 이름" /><label class="wod-inp-box wod-inp-w"><input class="wod-inp" type="text" data-wod-move="${i}" data-wod-key="weight" value="${wodVal(m.weight)}" placeholder="예: 40" maxlength="10" aria-label="중량(kg)" /><i class="wod-unit">kg</i></label><button class="wod-x" type="button" data-wod-del="${i}" aria-label="종목 삭제">✕</button></div>
+      </div>`;
+    }
+    const repsPh = type === "fortime" ? "예: 21-15-9" : "예: 10회";
+    return `<div class="wod-move">
+      <div class="wod-move-line">${minute}<input class="wod-inp" type="text" ${nameAttr} value="${wodVal(m.name)}" placeholder="예: ${type === "fortime" && i === 0 ? "데드리프트" : "버피"}" maxlength="24" aria-label="종목 이름" /><button class="wod-x" type="button" data-wod-del="${i}" aria-label="종목 삭제">✕</button></div>
+      <div class="wod-move-foot"><input class="wod-inp" type="text" data-wod-move="${i}" data-wod-key="reps" value="${wodVal(m.reps)}" placeholder="${escapeHtml(repsPh)}" maxlength="14" aria-label="목표 횟수" /><label class="wod-inp-box"><input class="wod-inp" type="text" data-wod-move="${i}" data-wod-key="weight" value="${wodVal(m.weight)}" placeholder="예: 40" maxlength="10" aria-label="중량(kg)" /><i class="wod-unit">kg</i></label></div>
+    </div>`;
+  }
+
+  function renderWodModes() {
+    const box = document.getElementById("wodModes");
+    if (!box) return;
+    box.innerHTML = WOD_TYPES.map((t) => {
+      const on = state.formCrossfitType === t;
+      return `<button class="wod-mode${on ? " active" : ""}" type="button" role="tab" aria-selected="${on ? "true" : "false"}" data-wod-mode="${t}">${WOD_LABEL[t]}</button>`;
+    }).join("");
+  }
+
+  function renderWodMoves() {
+    const box = document.getElementById("wodMoves");
+    if (!box) return;
+    const type = state.formCrossfitType;
+    const moves = Array.isArray(state.formWod.moves) && state.formWod.moves.length
+      ? state.formWod.moves
+      : [emptyWodMove()];
+    box.innerHTML = moves.map((m, i) => wodMoveHtml(m, i, type)).join("");
+  }
+
+  function renderWodSets() {
+    const box = document.getElementById("wodSets");
+    if (!box) return;
+    const n = Math.max(1, Math.min(30, Number(state.formWod.setCount) || 8));
+    const reps = Array.isArray(state.formWod.setReps) ? state.formWod.setReps : [];
+    const cells = [];
+    for (let i = 0; i < n; i++) {
+      const ph = WOD_SET_PH[i] || "예: 10";
+      cells.push(`<label class="wod-set"><span class="wod-set-label">${i + 1}세트</span><input class="wod-input" type="text" inputmode="numeric" data-wod-set="${i}" value="${wodVal(reps[i])}" placeholder="${escapeHtml(ph)}" maxlength="4" aria-label="${i + 1}세트 수행 횟수" /></label>`);
+    }
+    box.innerHTML = cells.join("");
+    updateWodTotal();
+  }
+
+  function updateWodTotal() {
+    const el = document.getElementById("wodSetTotal");
+    if (!el) return;
+    const n = Math.max(1, Math.min(30, Number(state.formWod.setCount) || 8));
+    const reps = Array.isArray(state.formWod.setReps) ? state.formWod.setReps : [];
+    const total = reps.slice(0, n).reduce((acc, v) => acc + (Number(v) || 0), 0);
+    el.textContent = String(total);
+    const cntEl = document.getElementById("wodSetCountTotal");
+    if (cntEl) cntEl.textContent = String(n);
+  }
+
+  function renderWodUI() {
+    renderWodModes();
+    const panel = document.getElementById("wodPanel");
+    if (!panel) return;
+    const type = state.formCrossfitType;
+    const wod = state.formWod;
+    if (!WOD_LABEL[type]) {
+      panel.innerHTML = `<p class="wod-empty">방식을 고르면 그 방식에 맞는 입력 칸이 열려요.</p>`;
+      return;
+    }
+    const parts = [];
+    if (type === "amrap") {
+      parts.push(wodBoxHtml("minutes", "운동 시간", wod.minutes, "예: 12", "분"));
+      parts.push(wodHeadHtml("운동 종목", WOD_MOVE_HINT.amrap, false));
+      parts.push(`<div class="wod-moves" id="wodMoves"></div>`);
+      parts.push(`<button class="wod-add" type="button" data-wod-add="move">＋ 종목 추가</button>`);
+      parts.push(wodHeadHtml("수행 결과", "", false));
+      parts.push(`<div class="wod-grid-2">${wodBoxHtml("rounds", "완료 라운드", wod.rounds, "예: 5", "R")}${wodBoxHtml("extraReps", "추가 수행 횟수", wod.extraReps, "예: 7", "회")}</div>`);
+    } else if (type === "fortime") {
+      parts.push(wodHeadHtml("운동 종목", WOD_MOVE_HINT.fortime, false));
+      parts.push(`<div class="wod-moves" id="wodMoves"></div>`);
+      parts.push(`<button class="wod-add" type="button" data-wod-add="move">＋ 종목 추가</button>`);
+      parts.push(wodHeadHtml("완료 여부", "", false));
+      parts.push(`<div class="wod-seg" role="group" aria-label="완료 여부">
+        <button class="wod-seg-btn${wod.completed !== false ? " active" : ""}" type="button" data-wod-seg="done">완료</button>
+        <button class="wod-seg-btn${wod.completed === false ? " active" : ""}" type="button" data-wod-seg="miss">시간 초과 (미완료)</button>
+      </div>`);
+      parts.push(`<div class="wod-grid-3">${wodBoxHtml("timeMin", "완료 분", wod.timeMin, "예: 08", "분")}${wodBoxHtml("timeSec", "완료 초", wod.timeSec, "예: 42", "초")}${wodBoxHtml("timeCap", "제한(선택)", wod.timeCap, "예: 12", "분")}</div>`);
+    } else if (type === "emom") {
+      parts.push(`<div class="wod-grid-2">${wodBoxHtml("minutes", "총 운동 시간", wod.minutes, "예: 10", "분")}${wodBoxHtml("cycle", "반복 주기", wod.cycle, "예: 2", "분")}</div>`);
+      parts.push(wodHeadHtml("매분 수행 패턴", WOD_MOVE_HINT.emom, true));
+      parts.push(`<div class="wod-moves" id="wodMoves"></div>`);
+      parts.push(`<p class="wod-hint" id="wodCycleHint"></p>`);
+      parts.push(wodHeadHtml("수행 완료 여부", "", false));
+      parts.push(`<div class="wod-seg" role="group" aria-label="수행 완료 여부">
+        <button class="wod-seg-btn${wod.completed !== false ? " active" : ""}" type="button" data-wod-seg="done">전체 완료</button>
+        <button class="wod-seg-btn${wod.completed === false ? " active" : ""}" type="button" data-wod-seg="miss">일부 미완료</button>
+      </div>`);
+    } else {
+      parts.push(wodHeadHtml("운동 종목", WOD_MOVE_HINT.tabata, true));
+      parts.push(`<div class="wod-moves" id="wodMoves"></div>`);
+      parts.push(`<div class="wod-grid-3">${wodBoxHtml("workSec", "운동", wod.workSec, "20", "초")}${wodBoxHtml("restSec", "휴식", wod.restSec, "10", "초")}${wodBoxHtml("setCount", "총 세트", wod.setCount, "8", "세트")}</div>`);
+      parts.push(wodHeadHtml("세트별 수행 횟수", "", false));
+      parts.push(`<div class="wod-sets" id="wodSets"></div>`);
+      parts.push(`<div class="wod-total">총 <b id="wodSetTotal">0</b>회 · <span id="wodSetCountTotal">8</span>세트</div>`);
+    }
+    panel.innerHTML = parts.join("");
+    renderWodMoves();
+    if (type === "tabata") renderWodSets();
+    if (type === "emom") renderWodCycleHint();
+  }
+
+  // EMOM 안내: "1~2분 패턴을 총 10분까지 반복해요"
+  function renderWodCycleHint() {
+    const el = document.getElementById("wodCycleHint");
+    if (!el) return;
+    const rows = Array.isArray(state.formWod.moves) ? state.formWod.moves.length : 0;
+    const mins = String(state.formWod.minutes || "").trim();
+    if (rows < 1) {
+      el.textContent = "";
+      return;
+    }
+    const pattern = rows === 1 ? "1분" : `1~${rows}분`;
+    el.textContent = mins
+      ? `${pattern} 패턴을 총 ${mins}분까지 반복해요`
+      : `${pattern} 패턴을 총 운동 시간까지 반복해요`;
+  }
+
+  function selectWodMode(type) {
+    if (!WOD_LABEL[type]) return;
+    if (state.formCrossfitType !== type) {
+      state.formCrossfitType = type;
+      if (type === "tabata") {
+        // 기본값: 운동 20초 · 휴식 10초 · 8세트 (사용자가 고칠 수 있다)
+        if (!String(state.formWod.workSec || "").trim()) state.formWod.workSec = "20";
+        if (!String(state.formWod.restSec || "").trim()) state.formWod.restSec = "10";
+        if (!String(state.formWod.setCount || "").trim()) state.formWod.setCount = "8";
+        resizeWodSets();
+      }
+    }
+    renderWodUI();
+  }
+
+  // 세트 수를 바꾸면 세트 칸 수만 맞춘다. (이미 적어 둔 값은 지우지 않는다)
+  function resizeWodSets() {
+    const n = Math.max(1, Math.min(30, Number(state.formWod.setCount) || 8));
+    const reps = Array.isArray(state.formWod.setReps) ? state.formWod.setReps.slice() : [];
+    while (reps.length < n) reps.push("");
+    state.formWod.setReps = reps;
+  }
+
+  function addWodMove() {
+    if (!Array.isArray(state.formWod.moves)) state.formWod.moves = [];
+    state.formWod.moves.push(emptyWodMove());
+    renderWodMoves();
+    renderWodCycleHint();
+  }
+
+  function deleteWodMove(idx) {
+    const moves = Array.isArray(state.formWod.moves) ? state.formWod.moves : [];
+    if (moves.length <= 1) {
+      state.formWod.moves = [emptyWodMove()];
+    } else if (idx >= 0 && idx < moves.length) {
+      moves.splice(idx, 1);
+    }
+    renderWodMoves();
+    renderWodCycleHint();
+  }
+
+  // 저장할 값: 빈 칸은 빈 문자열로 두고, 빈 종목 행은 버린다.
+  function collectWod() {
+    const type = state.formCrossfitType;
+    if (!WOD_LABEL[type]) return null;
+    const w = state.formWod;
+    const text = (v) => String(v == null ? "" : v).trim();
+    const moves = (Array.isArray(w.moves) ? w.moves : [])
+      .map((m) => ({
+        name: text(m.name),
+        reps: text(m.reps),
+        weight: text(m.weight),
+        minute: text(m.minute)
+      }))
+      .filter((m) => m.name || m.reps || m.weight);
+    const out = {
+      type,
+      minutes: "",
+      cycle: "",
+      moves,
+      timeMin: "",
+      timeSec: "",
+      timeCap: "",
+      workSec: "",
+      restSec: "",
+      setCount: "",
+      setReps: []
+    };
+    if (type === "amrap") {
+      out.minutes = text(w.minutes);
+      out.rounds = text(w.rounds);
+      out.extraReps = text(w.extraReps);
+      out.completed = true;
+    } else if (type === "fortime") {
+      out.timeMin = text(w.timeMin);
+      out.timeSec = text(w.timeSec);
+      out.timeCap = text(w.timeCap);
+      out.completed = w.completed !== false;
+    } else if (type === "emom") {
+      out.minutes = text(w.minutes);
+      out.cycle = text(w.cycle);
+      // 매분 배지는 순서대로 — 나중에 되살릴 수 있게 분도 함께 적어 둔다.
+      out.moves = moves.map((m, i) => ({ ...m, minute: m.minute || String(i + 1) }));
+      out.completed = w.completed !== false;
+    } else {
+      out.workSec = text(w.workSec) || "20";
+      out.restSec = text(w.restSec) || "10";
+      out.setCount = text(w.setCount) || "8";
+      const n = Math.max(1, Math.min(30, Number(out.setCount) || 8));
+      out.setReps = (Array.isArray(w.setReps) ? w.setReps : []).slice(0, n).map(text);
+      out.completed = true;
+    }
+    return out;
+  }
+
   /* ---------------- Calendar ---------------- */
   // 달력 칸에 들어갈 총 전적. 0인 항목은 빼고 띄어쓰기 없이 붙인다. (3승1패 / 2승 / 1승1무1패)
   function matchRecordShort(matches) {
@@ -1570,6 +1992,10 @@
   // 달력 칸 문구: 아이콘은 그리는 쪽에서 붙이고, 여기서는 글자만 돌려준다.
   function calEventText(w) {
     if (w.status === "plan") return { text: "예정", plan: true };
+    if (w.sport === "crossfit") {
+      const wodText = wodCalText(w);
+      if (wodText) return { text: wodText, plan: false };
+    }
     // 헬스는 세트 수 대신 운동 시간을 보여 준다. (아래 시간 표기로 내려간다)
     if (w.sport === "running") {
       const km = Number(w.distance) || 0;
@@ -1727,6 +2153,12 @@
     if (!isPlan && w.sport === "yoga") {
       const yogaTag = yogaTagText(w);
       if (yogaTag) tags.push(`<span class="tag">${escapeHtml(yogaTag)}</span>`);
+    }
+    if (!isPlan && w.sport === "crossfit") {
+      const wodText = wodSummaryText(w);
+      if (wodText) tags.push(`<span class="tag wod">${escapeHtml(wodText)}</span>`);
+      const moveText = wodMoveSummary(w);
+      if (moveText) tags.push(`<span class="tag">${escapeHtml(moveText)}</span>`);
     }
     if (!isPlan && w.sport === "pilates") {
       const p = pilatesParts(w);
@@ -1924,6 +2356,9 @@
           const winRate = Math.round((wins / totalMatches) * 100);
           detail = `<strong>${rec}</strong> (${winRate}%) · ${formatDuration(mins)}`;
         }
+      } else if (sp.id === "crossfit" && cnt > 0) {
+        const wodCount = items.filter((w) => w.crossfitType).length;
+        if (wodCount > 0) detail = `<strong>${wodCount} WOD</strong> · ${formatDuration(mins)}`;
       } else if (sp.id === "fitness" && cnt > 0) {
         const setCount = totalSetCount(items);
         if (setCount > 0) detail = `<strong>${setCount}세트</strong> · ${formatDuration(mins)}`;
@@ -1989,7 +2424,7 @@
       filtered = filtered.filter((w) => {
         const matchFields = getItemMatches(w).flatMap((m) => [m.myTeam, m.opponent, m.score]);
         const setFields = getItemSets(w).map((s) => s.exercise);
-        return [w.memo, w.place, w.score, w.customSport, w.yogaStyle, ...(Array.isArray(w.yogaFocus) ? w.yogaFocus : []), w.pilatesClassType, ...(Array.isArray(w.pilatesEquipments) ? w.pilatesEquipments : []), w.pilatesEquipmentCustom, ...(Array.isArray(w.pilatesFocus) ? w.pilatesFocus : []), sportMap[w.sport]?.name, ...matchFields, ...setFields]
+        return [w.memo, w.place, w.score, w.customSport, w.yogaStyle, ...(Array.isArray(w.yogaFocus) ? w.yogaFocus : []), w.pilatesClassType, ...(Array.isArray(w.pilatesEquipments) ? w.pilatesEquipments : []), w.pilatesEquipmentCustom, ...(Array.isArray(w.pilatesFocus) ? w.pilatesFocus : []), w.crossfitType, ...wodMoveNames(w), sportMap[w.sport]?.name, ...matchFields, ...setFields]
           .filter(Boolean)
           .some((v) => String(v).toLowerCase().includes(q));
       });
@@ -2591,6 +3026,7 @@
     const isFitness = state.formSport === "fitness";
     const isYoga = state.formSport === "yoga";
     const isPilates = state.formSport === "pilates";
+    const isCrossfit = state.formSport === "crossfit";
     const isOther = state.formSport === "other";
 
     document.getElementById("timeRangeField").style.display = "grid";
@@ -2605,6 +3041,8 @@
     document.getElementById("pilatesClassField").style.display = (!isPlan && isPilates) ? "block" : "none";
     document.getElementById("pilatesEquipmentField").style.display = (!isPlan && isPilates) ? "block" : "none";
     document.getElementById("pilatesFocusField").style.display = (!isPlan && isPilates) ? "block" : "none";
+    document.getElementById("crossfitField").style.display = (!isPlan && isCrossfit) ? "block" : "none";
+    renderWodUI();
     renderPilatesUI();
     // 러닝 사진 OCR 배너는 종목이 러닝일 때만 종목 칩 바로 아래에 보인다.
     const ocrBannerEl = document.getElementById("ocrBanner");
@@ -3621,6 +4059,9 @@
     document.getElementById("pilatesEquipCustom").value = "";
     document.getElementById("pilatesEquipCustom").style.display = "none";
     renderPilatesUI();
+    state.formCrossfitType = "";
+    state.formWod = emptyWod();
+    renderWodUI();
     renderMatchesUI();
     resetOcrBanner();
     setModeUI(defaultMode);
@@ -3681,6 +4122,11 @@
     state.formPilatesFocus = Array.isArray(w.pilatesFocus) ? w.pilatesFocus.slice() : [];
     document.getElementById("pilatesEquipCustom").value = pCustom;
     renderPilatesUI();
+    // 크로스핏: 저장된 방식과 세부 값(종목 행·세트별 횟수)을 그대로 되살린다.
+    state.formCrossfitType = WOD_TYPES.includes(String(w.crossfitType || "")) ? String(w.crossfitType) : "";
+    state.formWod = normalizeWod(w.wod, w.crossfitType);
+    if (!state.formWod.moves.length) state.formWod.moves = [emptyWodMove()];
+    renderWodUI();
     renderMatchesUI();
     resetOcrBanner();
     setModeUI(convertToDone ? "done" : (w.status === "plan" ? "plan" : "done"));
@@ -3865,6 +4311,64 @@
     renderPilatesUI();
   });
 
+  // 크로스핏: 방식 선택 · 종목 행 추가/삭제 · 완료 여부 · 세트 수
+  document.getElementById("wodModes").addEventListener("click", (e) => {
+    const t = e && e.target;
+    let btn = t && t.dataset && t.dataset.wodMode ? t : null;
+    if (!btn && t && typeof t.closest === "function") btn = t.closest("[data-wod-mode]");
+    if (!btn) return;
+    selectWodMode(btn.dataset.wodMode);
+  });
+
+  document.getElementById("wodPanel").addEventListener("input", (e) => {
+    const t = e && e.target;
+    if (!t || !t.dataset) return;
+    const wod = state.formWod;
+    if (t.dataset.wodField) {
+      wod[t.dataset.wodField] = t.value;
+      if (t.dataset.wodField === "setCount") {
+        resizeWodSets();
+        renderWodSets();
+      }
+      if (t.dataset.wodField === "minutes" || t.dataset.wodField === "cycle") renderWodCycleHint();
+      return;
+    }
+    if (t.dataset.wodSet !== undefined) {
+      const idx = Number(t.dataset.wodSet);
+      if (idx >= 0) {
+        if (!Array.isArray(wod.setReps)) wod.setReps = [];
+        wod.setReps[idx] = t.value;
+        updateWodTotal();
+      }
+      return;
+    }
+    if (t.dataset.wodMove !== undefined && t.dataset.wodKey) {
+      const idx = Number(t.dataset.wodMove);
+      const row = Array.isArray(wod.moves) ? wod.moves[idx] : null;
+      if (row) row[t.dataset.wodKey] = t.value;
+    }
+  });
+
+  document.getElementById("wodPanel").addEventListener("click", (e) => {
+    const t = e && e.target;
+    const pick = (sel) => (t && typeof t.closest === "function" ? t.closest(sel) : null);
+    const addBtn = pick("[data-wod-add]");
+    if (addBtn) {
+      addWodMove();
+      return;
+    }
+    const delBtn = pick("[data-wod-del]");
+    if (delBtn) {
+      deleteWodMove(Number(delBtn.dataset.wodDel));
+      return;
+    }
+    const segBtn = pick("[data-wod-seg]");
+    if (segBtn) {
+      state.formWod.completed = segBtn.dataset.wodSeg === "done";
+      renderWodUI();
+    }
+  });
+
   document.getElementById("workoutForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const existingId = document.getElementById("editId").value;
@@ -3885,6 +4389,7 @@
     const isFitness = state.formSport === "fitness";
     const isYoga = state.formSport === "yoga";
     const isPilates = state.formSport === "pilates";
+    const isCrossfit = state.formSport === "crossfit";
     const yogaSelVal = document.getElementById("yogaStyleSelect").value;
     const yogaStyleVal = yogaSelVal === YOGA_CUSTOM
       ? document.getElementById("yogaStyleCustom").value.trim()
@@ -3935,6 +4440,8 @@
       pilatesEquipments: (!isPlan && isPilates) ? (Array.isArray(state.formPilatesEquip) ? state.formPilatesEquip.slice() : []) : [],
       pilatesEquipmentCustom: (!isPlan && isPilates) ? document.getElementById("pilatesEquipCustom").value.trim() : "",
       pilatesFocus: (!isPlan && isPilates) ? (Array.isArray(state.formPilatesFocus) ? state.formPilatesFocus.slice() : []) : [],
+      crossfitType: (!isPlan && isCrossfit) ? String(state.formCrossfitType || "") : "",
+      wod: (!isPlan && isCrossfit) ? collectWod() : null,
       place: document.getElementById("placeInput").value.trim(),
       intensity: isPlan ? "" : prevIntensity,
       memo: document.getElementById("memoInput").value.trim(),
