@@ -3089,6 +3089,29 @@
     }
   }
 
+  /* v1.2.2 — 시작 시각 + 운동 시간으로 종료 시각 자동 계산
+   * 시작 시각이 들어 있는 상태에서 운동 시간(분)을 직접 입력하거나 30·60·90·120분 버튼을 누르면
+   * [시작 시각 + 운동 시간]으로 종료 시각을 다시 계산해 채운다.
+   * 자정을 넘기면 다음 날로 넘어간 시각을 쓴다(예: 23:30 + 60분 → 00:30).
+   * 값은 직접 대입만 하므로 input/change 이벤트가 다시 돌지 않아 위 함수와 부딪히지 않는다. */
+  function syncEndTimeFromDuration() {
+    const fromInput = document.getElementById("timeFromInput");
+    const durationInput = document.getElementById("durationInput");
+    const toInput = document.getElementById("timeToInput");
+    if (!fromInput || !durationInput || !toInput) return;
+    const fromVal = fromInput.value;
+    const rawMins = String(durationInput.value || "").trim();
+    if (!fromVal || !rawMins) return;
+    const mins = Math.round(Number(rawMins));
+    if (!Number.isFinite(mins) || mins <= 0) return;
+    const parts = fromVal.split(":").map(Number);
+    const [fh, fm] = parts;
+    if (!Number.isFinite(fh) || !Number.isFinite(fm)) return;
+    const total = ((fh * 60 + fm + mins) % (24 * 60) + 24 * 60) % (24 * 60);
+    const next = `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+    if (toInput.value !== next) toInput.value = next;
+  }
+
   /* ---------------- 러닝 사진 OCR 자동 채우기 ----------------
    * 사진은 브라우저 안에서만 읽는다(서버로 올리지 않음).
    * Tesseract.js v5 를 CDN 에서 그때 처음 한 번 받아오고, 숫자·단위는 eng 모델로 충분히 읽힌다.
@@ -4202,10 +4225,12 @@
   document.getElementById("placeInput").addEventListener("input", renderPlaceSuggestions);
   document.getElementById("placeInput").addEventListener("focus", renderPlaceSuggestions);
 
+  // 30·60·90·120분 빠른 버튼: 운동 시간을 채운 뒤 시작 시각이 있으면 종료 시각도 함께 맞춘다.
   document.querySelectorAll("[data-min]").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.getElementById("durationInput").value = btn.dataset.min;
       updatePaceHint();
+      syncEndTimeFromDuration();
     });
   });
 
@@ -4214,7 +4239,14 @@
   document.getElementById("timeToInput").addEventListener("input", syncDurationFromTimeRange);
   document.getElementById("timeToInput").addEventListener("change", syncDurationFromTimeRange);
 
-  document.getElementById("durationInput").addEventListener("input", updatePaceHint);
+  document.getElementById("durationInput").addEventListener("input", () => {
+    updatePaceHint();
+    syncEndTimeFromDuration();
+  });
+  document.getElementById("durationInput").addEventListener("change", () => {
+    updatePaceHint();
+    syncEndTimeFromDuration();
+  });
   document.getElementById("distanceInput").addEventListener("input", updatePaceHint);
   document.getElementById("paceInput").addEventListener("input", updatePaceHint);
 
