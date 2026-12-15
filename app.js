@@ -502,6 +502,7 @@
       writeStore(items);
     } catch (e) {}
     render();
+    scheduleReportModalCheck(600);
   }
 
   function syncStatusText() {
@@ -4566,6 +4567,1018 @@
     renderAuth();
   });
 
+  /* ===============================================================
+   * 월간 리포트 (v1.3.0)
+   *  - 매월 초 첫 화면 팝업: 지난달 리포트가 도착했다고 알려 준다
+   *  - 월간 리포트 페이지: 흰 A4 1장 리포트 + 기기에 저장(PNG)·카톡 공유
+   * =============================================================== */
+  const REPORT_DISMISS_PREFIX = "sports_log_report_dismissed_";
+  const REPORT_CARD_W = 793.7;   // 210mm @96dpi
+  const REPORT_CARD_H = 1122.5;  // 297mm @96dpi
+  // 리포트 카드에서 쓰는 종목 색 (흰 종이 위에서 잘 구분되는 색으로 따로 고른 값)
+  const REPORT_COLORS = {
+    tennis: "#FF453A", badminton: "#0A84FF", running: "#30D158", fitness: "#FF9F0A",
+    yoga: "#BF5AF2", pilates: "#FF7EB6", crossfit: "#FF6B3D", soccer: "#5E5CE6", other: "#8E8E93"
+  };
+  // 카카오 JavaScript 키가 있으면 카카오톡 카드로 공유하고, 없으면 기기 공유 시트(카카오톡 포함)로 넘긴다.
+  const KAKAO_JS_KEY = "";
+  const REPORT_SHARE_URL = "https://movingyun.github.io/sports-log/";
+
+  const reportState = { month: "", zoom: "fit", modalShown: false, busy: false, blob: null, blobName: "" };
+  let reportModalTimer = null;
+
+  function reportPad(n) { return String(n).padStart(2, "0"); }
+  function reportKeyOf(dateStr) { return String(dateStr || "").slice(0, 7); }
+  function reportKeyToday() {
+    const d = new Date();
+    return `${d.getFullYear()}-${reportPad(d.getMonth() + 1)}`;
+  }
+  function reportKeyShift(key, delta) {
+    const p = String(key || "").split("-").map(Number);
+    const d = new Date(p[0], (p[1] || 1) - 1 + delta, 1);
+    return `${d.getFullYear()}-${reportPad(d.getMonth() + 1)}`;
+  }
+  function reportKeyLabel(key) {
+    const p = String(key || "").split("-").map(Number);
+    return `${p[0]}년 ${p[1]}월`;
+  }
+  function reportKeyShort(key) {
+    const p = String(key || "").split("-").map(Number);
+    return `${p[1]}월`;
+  }
+  function reportDaysInMonth(key) {
+    const p = String(key || "").split("-").map(Number);
+    return new Date(p[0], p[1], 0).getDate();
+  }
+  function reportHm(mins) { return formatDuration(Math.round(Number(mins) || 0)); }
+  function reportHours1(mins) { return (Math.round(Number(mins) || 0) / 60).toFixed(1).replace(/\.0$/, ""); }
+  function reportPaceShort(sec) {
+    const r = Math.round(Number(sec) || 0);
+    return `${Math.floor(r / 60)}'${reportPad(r % 60)}"`;
+  }
+  function reportSportName(id) {
+    const s = sportMap[id];
+    return s ? s.name : "기타";
+  }
+  function reportPaceSecOf(w) {
+    const p = parsePaceSeconds(w.pace);
+    if (p > 0) return p;
+    const d = Number(w.distance) || 0;
+    const m = Number(w.duration) || 0;
+    if (d > 0 && m > 0) return Math.round((m * 60) / d);
+    return 0;
+  }
+  function reportUserName() {
+    if (cloud.user) {
+      const n = authDisplayName();
+      if (n && n !== "내 기록") return `${n}님`;
+    }
+    return "회원님";
+  }
+
+  /* ---------------- 집계 ---------------- */
+  function reportMonthStats(items, key) {
+    const out = {
+      key, list: [], count: 0, mins: 0, km: 0, paceSec: 0,
+      sports: [], weeks: [0, 0, 0, 0, 0], wins: 0, losses: 0, draws: 0,
+      record: null, streakDays: 0, streakStart: 0, streakEnd: 0, streakMins: 0
+    };
+    const map = {};
+    let paceSecKm = 0;
+    let paceKm = 0;
+
+    (items || []).forEach((w) => {
+      if (!w || w.status === "plan") return;
+      if (reportKeyOf(w.date) !== key) return;
+      out.list.push(w);
+
+      const mins = Number(w.duration) || 0;
+      out.mins += mins;
+
+      let e = map[w.sport];
+      if (!e) {
+        e = map[w.sport] = {
+          id: w.sport, name: reportSportName(w.sport),
+          color: REPORT_COLORS[w.sport] || REPORT_COLORS.other,
+          count: 0, mins: 0, km: 0, paceSecKm: 0, paceKm: 0,
+          wins: 0, losses: 0, draws: 0
+        };
+      }
+      e.count += 1;
+      e.mins += mins;
+
+      getItemMatches(w).forEach((m) => {
+        const res = getMatchResult(m);
+        if (res === "win") { e.wins += 1; out.wins += 1; }
+        else if (res === "loss") { e.losses += 1; out.losses += 1; }
+        else if (res === "draw") { e.draws += 1; out.draws += 1; }
+      });
+
+      if (w.sport === "running") {
+        const d = Number(w.distance) || 0;
+        e.km += d;
+        out.km += d;
+        const p = reportPaceSecOf(w);
+        if (p > 0 && d > 0) {
+          e.paceSecKm += p * d;
+          e.paceKm += d;
+          paceSecKm += p * d;
+          paceKm += d;
+        }
+      }
+
+      const day = Number(String(w.date).slice(8, 10)) || 1;
+      out.weeks[Math.min(4, Math.floor((day - 1) / 7))] += mins;
+    });
+
+    out.count = out.list.length;
+    out.paceSec = paceKm > 0 ? paceSecKm / paceKm : 0;
+    out.sports = Object.keys(map)
+      .map((k) => {
+        const e = map[k];
+        e.paceSec = e.paceKm > 0 ? e.paceSecKm / e.paceKm : 0;
+        return e;
+      })
+      .filter((e) => e.count > 0)
+      .sort((a, b) => b.count - a.count || b.mins - a.mins);
+
+    // 구기 전적: 경기가 가장 많은 종목 하나
+    let record = null;
+    out.sports.forEach((s) => {
+      const games = s.wins + s.losses + s.draws;
+      if (!games) return;
+      if (!record || games > record.wins + record.losses + record.draws) {
+        record = { id: s.id, name: s.name, wins: s.wins, losses: s.losses, draws: s.draws, games };
+      }
+    });
+    out.record = record;
+
+    // 가장 길게 이어진 연속 운동일
+    const days = Array.from(new Set(out.list.map((w) => Number(String(w.date).slice(8, 10)) || 0).filter(Boolean))).sort((a, b) => a - b);
+    let run = 0;
+    let prevDay = -9;
+    let best = { len: 0, start: 0, end: 0 };
+    let cur2 = { len: 0, start: 0, end: 0 };
+    days.forEach((day) => {
+      if (day === prevDay + 1) {
+        cur2.len += 1;
+        cur2.end = day;
+      } else {
+        cur2 = { len: 1, start: day, end: day };
+      }
+      if (cur2.len > best.len) best = { len: cur2.len, start: cur2.start, end: cur2.end };
+      prevDay = day;
+    });
+    out.streakDays = best.len;
+    out.streakStart = best.start;
+    out.streakEnd = best.end;
+    if (best.len > 1) {
+      out.streakMins = out.list
+        .filter((w) => {
+          const day = Number(String(w.date).slice(8, 10)) || 0;
+          return day >= best.start && day <= best.end;
+        })
+        .reduce((a, w) => a + (Number(w.duration) || 0), 0);
+    } else if (best.len === 1) {
+      out.streakMins = out.list
+        .filter((w) => (Number(String(w.date).slice(8, 10)) || 0) === best.start)
+        .reduce((a, w) => a + (Number(w.duration) || 0), 0);
+    }
+    return out;
+  }
+
+  /* ---------------- 코멘트 (규칙 기반 분석) ---------------- */
+  const REPORT_SPORT_ADVICE = {
+    fitness: "근력은 코트 위 움직임과 부상 예방에 좋은 바탕이 될 거예요.",
+    running: "거리와 페이스를 함께 남겨 두면 다음 달 변화가 더 잘 보여요.",
+    yoga: "유연성과 호흡이 같이 잡히면 다른 운동의 회복에도 도움이 돼요.",
+    pilates: "코어와 자세를 다지는 운동이라 다른 종목과 같이 하면 효과가 좋아요.",
+    crossfit: "강도가 높은 운동이라 다음 날 컨디션을 보며 양을 조절해 보세요.",
+    tennis: "경기 기록이 쌓이면 승률 변화까지 같이 정리해 드릴게요.",
+    badminton: "경기마다 점수를 남기면 승률 흐름을 같이 볼 수 있어요.",
+    soccer: "경기 결과를 남겨 두면 다음 달 전적에 함께 들어가요.",
+    other: "새로 적은 종목도 다음 달 비교에 함께 넣어 드릴게요."
+  };
+
+  function reportWinRate(rec) {
+    if (!rec) return 0;
+    return rec.games > 0 ? Math.round((rec.wins / rec.games) * 100) : 0;
+  }
+
+  function reportComments(cur, prev, key) {
+    const monthShort = reportKeyShort(key);
+    const prevShort = reportKeyShort(reportKeyShift(key, -1));
+    const out = [];
+
+    /* 1. 성장 포인트 */
+    const grown = [];
+    const runCur = cur.sports.find((s) => s.id === "running" && s.paceSec > 0);
+    const runPrev = prev ? prev.sports.find((s) => s.id === "running" && s.paceSec > 0) : null;
+    if (runCur && runPrev) {
+      const diff = Math.round(runPrev.paceSec - runCur.paceSec);
+      if (diff >= 3) {
+        grown.push(`러닝 평균 페이스가 ${prevShort} <span class="k">${reportPaceShort(runPrev.paceSec)}</span>에서 <span class="k">${reportPaceShort(runCur.paceSec)}</span>로 ${diff}초 빨라졌`);
+      }
+    }
+    if (cur.record && prev && prev.record && prev.record.id === cur.record.id) {
+      const before = reportWinRate(prev.record);
+      const after = reportWinRate(cur.record);
+      if (after - before >= 5) {
+        grown.push(`${cur.record.name} 승률이 <span class="k">${before}%</span>에서 <span class="k">${after}%</span>로 ${after - before}%p 올랐`);
+      }
+    }
+    if (prev && cur.count > prev.count) {
+      grown.push(`총 운동이 ${prevShort} <span class="k">${prev.count}회</span>에서 <span class="k">${cur.count}회</span>로 ${cur.count - prev.count}회 늘었`);
+    }
+    if (grown.length < 2 && prev && cur.mins > 0 && cur.mins > prev.mins + 59) {
+      grown.push(`운동 시간이 <span class="k">${reportHm(cur.mins)}</span>으로 늘었`);
+    }
+    let growthHtml;
+    if (grown.length >= 2) {
+      growthHtml = `${grown[0]}고, ${grown[1]}어요.`;
+    } else if (grown.length === 1) {
+      growthHtml = `${grown[0]}어요.`;
+    } else if (prev && prev.count > 0) {
+      growthHtml = `${prevShort}과 비슷한 흐름으로 <span class="k">${cur.count}회</span>·<span class="k">${reportHm(cur.mins)}</span>을 이어 갔어요. 꾸준함 자체가 가장 큰 성장이에요.`;
+    } else {
+      growthHtml = `${monthShort}에 <span class="k">${cur.count}회</span>·<span class="k">${reportHm(cur.mins)}</span>을 기록했어요. 다음 달 비교를 위해 이 기록이 기준이 돼요.`;
+    }
+    out.push({ tone: "g", title: "성장 포인트", html: growthHtml });
+
+    /* 2. 새로운 시작 */
+    const fresh = prev
+      ? cur.sports
+        .filter((s) => s.count > 0 && !prev.sports.some((p) => p.id === s.id))
+        .sort((a, b) => b.count - a.count || b.mins - a.mins)
+      : [];
+    let newHtml;
+    if (fresh.length > 0) {
+      const f = fresh[0];
+      const others = fresh.length > 1 ? ` ${fresh.slice(1).map((s) => s.name).join("·")}도 함께 시작했어요.` : "";
+      newHtml = `${monthShort}에 ${f.name} <span class="k">${f.count}회</span>를 새로 시작하셨어요.${others} ${REPORT_SPORT_ADVICE[f.id] || REPORT_SPORT_ADVICE.other}`;
+    } else if (prev) {
+      const riser = cur.sports
+        .map((s) => {
+          const p = prev.sports.find((x) => x.id === s.id);
+          return { s, diff: s.count - (p ? p.count : 0) };
+        })
+        .filter((x) => x.diff >= 2)
+        .sort((a, b) => b.diff - a.diff)[0];
+      if (riser) {
+        newHtml = `${riser.s.name}를 ${prevShort}보다 <span class="k">${riser.diff}회</span> 더 챙기셨어요. 이 흐름이면 다음 달엔 더 자연스럽게 자리 잡을 거예요.`;
+      } else if (cur.sports.length >= 2) {
+        newHtml = `${monthShort}엔 <span class="k">${cur.sports.length}종목</span>을 함께 했어요. 아직 안 해 본 종목을 하나 더해 보면 기록이 더 넓어져요.`;
+      } else {
+        newHtml = `${monthShort}엔 <span class="k">${cur.sports[0] ? cur.sports[0].name : "한 종목"}</span>에 집중했어요. 한 종목을 깊게 파는 달도 좋은 선택이에요.`;
+      }
+    } else {
+      newHtml = `${monthShort}에 <span class="k">${cur.sports.length}종목</span>으로 시작했어요. 다음 달엔 아직 안 해 본 종목을 하나 골라 보면 좋겠어요.`;
+    }
+    out.push({ tone: "b", title: "새로운 시작", html: newHtml });
+
+    /* 3. 무리 주의 */
+    let riskHtml;
+    const weekMax = Math.max.apply(null, cur.weeks.concat([0]));
+    const weekIdx = cur.weeks.indexOf(weekMax);
+    const otherWeeks = cur.weeks.filter((v, i) => i !== weekIdx && v > 0);
+    const otherAvg = otherWeeks.length ? otherWeeks.reduce((a, b) => a + b, 0) / otherWeeks.length : 0;
+    if (cur.streakDays >= 3) {
+      riskHtml = `${monthShort} ${cur.streakStart}~${cur.streakEnd}일에 <span class="k">${cur.streakDays}일 연속(${reportHm(cur.streakMins)})</span> 운동이 몰렸어요. 고강도 운동 다음 날은 하루 쉬어 가는 걸 추천해요.`;
+    } else if (weekMax >= 180 && otherAvg > 0 && weekMax >= otherAvg * 1.6) {
+      riskHtml = `${weekIdx + 1}주차에 <span class="k">${reportHours1(weekMax)}시간</span>이 몰렸어요. 다른 주보다 확 늘어난 만큼 그다음 주는 가볍게 조절해 보세요.`;
+    } else if (cur.count === 0) {
+      riskHtml = "이 달은 기록이 비어 있어요. 다음 달엔 가벼운 운동이라도 한 번씩 남겨 보면 좋겠어요.";
+    } else {
+      riskHtml = "연속으로 몰린 날 없이 잘 나눠 하셨어요. 무리한 구간이 없었으니 이 페이스 그대로 이어 가면 좋겠어요.";
+    }
+    out.push({ tone: "r", title: "무리 주의", html: riskHtml });
+
+    return out;
+  }
+
+  /* ---------------- 카드 그리기 ---------------- */
+  const REPORT_ICON = {
+    g: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>',
+    b: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M18.5 16.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"/></svg>',
+    r: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9L2.4 17.4A2 2 0 004.1 20.4h15.8a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/><path d="M12 9v4.2"/><path d="M12 16.6h.01"/></svg>'
+  };
+
+  function reportKpiTime(mins) {
+    const m = Math.round(Number(mins) || 0);
+    if (m <= 0) return `0<span class="rp-u">분</span>`;
+    const h = Math.floor(m / 60);
+    const mm = m % 60;
+    if (h === 0) return `${mm}<span class="rp-u">분</span>`;
+    if (mm === 0) return `${h}<span class="rp-u tight">시간</span>`;
+    return `${h}<span class="rp-u tight">시간</span> ${mm}<span class="rp-u">분</span>`;
+  }
+
+  // 종목 줄은 최대 5줄까지만 그리고, 넘는 종목은 '그 외 N종목'으로 합친다. (A4 한 장에 맞추기)
+  function reportRows(st) {
+    const rows = st.sports.slice();
+    if (rows.length <= 5) return rows;
+    const top = rows.slice(0, 4);
+    const rest = rows.slice(4);
+    const merged = {
+      id: "__rest__", merged: true, name: `그 외 ${rest.length}종목`, color: REPORT_COLORS.other,
+      count: rest.reduce((a, s) => a + s.count, 0),
+      mins: rest.reduce((a, s) => a + s.mins, 0),
+      km: rest.reduce((a, s) => a + s.km, 0),
+      wins: 0, losses: 0, draws: 0, paceSec: 0
+    };
+    top.push(merged);
+    return top;
+  }
+
+  function reportRowChip(s, prev) {
+    if (!prev) return null;
+    if (!s.merged) {
+      const p = prev ? prev.sports.find((x) => x.id === s.id) : null;
+      if (s.id === "running" && s.paceSec > 0 && p && p.paceSec > 0) {
+        const diff = Math.round(p.paceSec - s.paceSec);
+        if (diff >= 3) return { cls: "g", text: `페이스 ${diff}초↑` };
+        if (diff <= -3) return { cls: "o", text: `페이스 ${-diff}초↓` };
+      }
+      if (!p || !p.count) return { cls: "b", text: "신규 시작" };
+      const d = s.count - p.count;
+      if (d > 0) return { cls: "g", text: `+${d}회` };
+      if (d < 0) return { cls: "o", text: `${d}회` };
+      return null;
+    }
+    return null;
+  }
+
+  function reportCardHtml(d) {
+    const st = d.cur;
+    const prev = d.prev;
+    const prevShort = d.prevKey ? reportKeyShort(d.prevKey) : "";
+    const monthShort = reportKeyShort(d.key);
+    const days = reportDaysInMonth(d.key);
+    const range = `${d.key.replace(/-/g, ".")}.01 – ${d.key.slice(5, 7)}.${reportPad(days)}`;
+    const weeksActive = st.weeks.filter((v) => v > 0).length || 1;
+    const perWeek = st.mins / weeksActive;
+
+    /* KPI 1 · 총 운동 */
+    let countSub;
+    if (!prev) countSub = "지난달 기록 없음";
+    else {
+      const diff = st.count - prev.count;
+      countSub = diff > 0
+        ? `전월 대비 <span class="rp-sub-up">+${diff}회</span>`
+        : diff < 0
+          ? `전월 대비 <span class="rp-sub-down">${diff}회</span>`
+          : "전월과 동일";
+    }
+
+    /* KPI 3 · 러닝 */
+    const kmText = Number(st.km || 0).toFixed(1);
+    const paceText = st.paceSec > 0 ? `평균 페이스 ${reportPaceShort(st.paceSec)}/km` : "러닝 기록 없음";
+
+    /* KPI 4 · 구기 전적 또는 최다 종목 */
+    let kpi4Label = "최다 종목";
+    let kpi4Val = "-";
+    let kpi4Sub = "";
+    if (st.record) {
+      const rate = reportWinRate(st.record);
+      kpi4Label = `${st.record.name} 전적`;
+      kpi4Val = `${st.record.wins}<span class="rp-u tight">승</span> ${st.record.losses}<span class="rp-u">패</span>`;
+      kpi4Sub = `승률 <span class="rp-sub-accent">${rate}%</span>`;
+    } else if (st.sports.length) {
+      const top = st.sports[0];
+      const share = st.count > 0 ? Math.round((top.count / st.count) * 100) : 0;
+      kpi4Label = "최다 종목";
+      kpi4Val = `${top.count}<span class="rp-u">회</span>`;
+      kpi4Sub = `${top.name} · 전체의 ${share}%`;
+    } else {
+      kpi4Sub = "기록 없음";
+    }
+
+    /* 종목별 기록 줄 */
+    const rows = reportRows(st);
+    const maxRowMins = Math.max.apply(null, rows.map((r) => r.mins).concat([1]));
+    const rowsHtml = rows
+      .map((s) => {
+        const chip = reportRowChip(s, prev);
+        const metaParts = [`${s.count}회`, reportHm(s.mins)];
+        if (s.km > 0) metaParts.push(`${Number(s.km.toFixed(1))}km`);
+        const pct = Math.max(4, Math.round((s.mins / maxRowMins) * 100));
+        return `
+        <div class="rp-sport">
+          <div class="rp-sport-top">
+            <span class="rp-dot" style="background:${s.color}"></span>
+            <span class="rp-sname">${escapeHtml(s.name)}</span>
+            ${chip ? `<span class="rp-chip ${chip.cls}">${escapeHtml(chip.text)}</span>` : ""}
+            <span class="rp-smeta rp-num">${metaParts.map(escapeHtml).join(" · ")}</span>
+          </div>
+          <div class="rp-bar"><i style="width:${pct}%;background:${s.color}"></i></div>
+        </div>`;
+      })
+      .join("");
+
+    /* 주차별 막대 */
+    const maxWeek = Math.max.apply(null, st.weeks.concat([1]));
+    const barsHtml = st.weeks
+      .map((mins, i) => {
+        const h = mins > 0 ? Math.max(14, Math.round((mins / maxWeek) * 113)) : 4;
+        const peak = mins > 0 && mins === maxWeek;
+        return `
+        <div class="rp-wk${peak ? " peak" : ""}${mins > 0 ? "" : " zero"}">
+          <div class="rp-wv rp-num">${mins > 0 ? `${reportHours1(mins)}h` : "–"}</div>
+          <div class="rp-col" style="height:${h}px"></div>
+          <div class="rp-wl">${i + 1}주차</div>
+        </div>`;
+      })
+      .join("");
+
+    /* 종목 비중 (운동 시간 기준, 시간이 없으면 횟수 기준) */
+    const shareRows = rows.slice(0, 6);
+    const shareTotalMins = shareRows.reduce((a, s) => a + s.mins, 0);
+    const shareTotalCount = shareRows.reduce((a, s) => a + s.count, 0);
+    const shareTotal = shareTotalMins || shareTotalCount || 1;
+    const shareVal = (s) => (shareTotalMins ? s.mins : s.count);
+    const shareBarHtml = shareRows
+      .map((s) => `<i style="width:${Math.max(3, (shareVal(s) / shareTotal) * 100)}%;background:${s.color}"></i>`)
+      .join("");
+    const legendHtml = shareRows
+      .map((s) => `<span><i style="background:${s.color}"></i>${escapeHtml(s.name)}<b>${Math.round((shareVal(s) / shareTotal) * 100)}%</b></span>`)
+      .join("");
+
+    /* 코멘트 */
+    const toneCls = { g: "rp-b-g", b: "rp-b-b", r: "rp-b-r" };
+    const notesHtml = d.comments
+      .map(
+        (c) => `
+      <div class="rp-cnote">
+        <div class="rp-badge ${toneCls[c.tone]}">${REPORT_ICON[c.tone]}</div>
+        <div class="rp-note-body">
+          <div class="rp-note-title">${escapeHtml(c.title)}</div>
+          <p class="rp-note-text">${c.html}</p>
+        </div>
+      </div>`
+      )
+      .join("");
+
+    return `
+  <div class="rp-card${rows.length >= 5 ? " is-dense" : ""}">
+    <header class="rp-hdr">
+      <div>
+        <div class="rp-eyebrow">MONTHLY REPORT</div>
+        <h1 class="rp-h1">${reportKeyLabel(d.key)} 운동 리포트</h1>
+      </div>
+      <div class="rp-who">
+        <div class="rp-who-name">${escapeHtml(d.name)}</div>
+        <div class="rp-range">${range}</div>
+      </div>
+    </header>
+
+    <section class="rp-kpis">
+      <div class="rp-kpi">
+        <div class="rp-kpi-label">총 운동</div>
+        <div class="rp-kpi-val rp-num">${st.count}<span class="rp-u">회</span></div>
+        <div class="rp-kpi-sub">${countSub}</div>
+      </div>
+      <div class="rp-kpi">
+        <div class="rp-kpi-label">누적 시간</div>
+        <div class="rp-kpi-val rp-num">${reportKpiTime(st.mins)}</div>
+        <div class="rp-kpi-sub">주 평균 ${reportHm(perWeek)}</div>
+      </div>
+      <div class="rp-kpi">
+        <div class="rp-kpi-label">러닝 거리</div>
+        <div class="rp-kpi-val rp-num">${kmText}<span class="rp-u">km</span></div>
+        <div class="rp-kpi-sub">${paceText}</div>
+      </div>
+      <div class="rp-kpi">
+        <div class="rp-kpi-label">${kpi4Label}</div>
+        <div class="rp-kpi-val rp-num">${kpi4Val}</div>
+        <div class="rp-kpi-sub">${kpi4Sub}</div>
+      </div>
+    </section>
+
+    <section class="rp-mid">
+      <div class="rp-mcard">
+        <div class="rp-mcard-h">
+          <h2>종목별 기록</h2>
+          <div class="rp-hint">${prev ? `${prevShort} 대비` : "첫 달 기록"}</div>
+        </div>
+        <div class="rp-sports">${rowsHtml}</div>
+        <div class="rp-total">
+          <span>합계</span>
+          <b class="rp-num">${st.count}회 <i>·</i> ${reportHm(st.mins)}</b>
+        </div>
+      </div>
+
+      <div class="rp-mcard">
+        <div class="rp-mcard-h">
+          <h2>주차별 운동 시간</h2>
+          <div class="rp-hint">1–5주차</div>
+        </div>
+        <div class="rp-chart">${barsHtml}</div>
+        <div class="rp-share">
+          <div class="rp-share-t">종목 비중</div>
+          <div class="rp-sharebar">${shareBarHtml}</div>
+          <div class="rp-legend">${legendHtml}</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="rp-comments">
+      <div class="rp-sech">
+        <h2>동클의 ${monthShort} 코멘트</h2>
+        <div class="rp-hint">${st.count}건 기록 기준</div>
+      </div>
+      <div class="rp-notelist">${notesHtml}</div>
+    </section>
+
+    <footer class="rp-footer">
+      <div class="rp-rule"></div>
+      <div class="rp-foot">
+        <div class="rp-brand">운동 기록장 <span>· 매달 말 동클이 정리해 드리는 월간 리포트</span></div>
+        <div class="rp-num">${d.key.replace("-", ".")}</div>
+      </div>
+    </footer>
+  </div>`;
+  }
+
+  /* ---------------- 데이터 묶음 ---------------- */
+  function reportBuild(key) {
+    const items = loadAllItems();
+    const cur = reportMonthStats(items, key);
+    const prevKey = reportKeyShift(key, -1);
+    const prevStats = reportMonthStats(items, prevKey);
+    const prev = prevStats.count > 0 ? prevStats : null;
+    return {
+      key,
+      prevKey: prev ? prevKey : "",
+      cur,
+      prev,
+      name: reportUserName(),
+      comments: reportComments(cur, prev, key)
+    };
+  }
+
+  function reportMonths() {
+    const set = {};
+    loadAllItems().forEach((w) => {
+      if (w.status === "plan" || !w.date) return;
+      const key = reportKeyOf(w.date);
+      if (/^\d{4}-\d{2}$/.test(key)) set[key] = 1;
+    });
+    return Object.keys(set).sort().reverse();
+  }
+
+  /* ---------------- 페이지 열기·닫기 ---------------- */
+  function reportApplyScale() {
+    const scroll = document.getElementById("reportScroll");
+    const scaler = document.getElementById("reportScaler");
+    const frame = document.getElementById("reportFrame");
+    if (!scroll || !scaler || !frame) return;
+    const avail = Math.max(200, scroll.clientWidth - 24);
+    const fit = Math.min(1, avail / REPORT_CARD_W);
+    const scale = reportState.zoom === "zoom" ? Math.min(1.6, fit * 2) : fit;
+    scaler.style.transform = `scale(${scale})`;
+    frame.style.width = `${Math.round(REPORT_CARD_W * scale)}px`;
+    frame.style.height = `${Math.round(REPORT_CARD_H * scale)}px`;
+    scroll.classList.toggle("is-zoomed", reportState.zoom === "zoom");
+  }
+
+  // 내용이 A4 한 장을 넘칠 때만 여백을 한 단계 더 조여 잘리지 않게 한다.
+  function reportFitCard(card) {
+    if (!card) return;
+    card.classList.remove("is-tight");
+    if (card.scrollHeight > card.clientHeight + 1) card.classList.add("is-tight");
+    if (card.scrollHeight > card.clientHeight + 1) card.classList.add("is-tighter");
+  }
+
+  function renderReportPage() {
+    const page = document.getElementById("reportPage");
+    if (!page || page.hidden) return;
+    const key = reportState.month;
+    const d = reportBuild(key);
+    const host = document.getElementById("reportCardHost");
+    if (host) {
+      host.innerHTML = reportCardHtml(d);
+      reportFitCard(host.querySelector(".rp-card"));
+      requestAnimationFrame(() => reportFitCard(host.querySelector(".rp-card")));
+    }
+    const label = document.getElementById("reportMonthLabel");
+    if (label) label.textContent = reportKeyLabel(key);
+    const scroll = document.getElementById("reportScroll");
+    if (scroll) { scroll.scrollTop = 0; scroll.scrollLeft = 0; }
+    reportApplyScale();
+    const tip = document.getElementById("reportTip");
+    if (tip) tip.textContent = reportState.zoom === "zoom" ? "카드를 탭하면 원래 크기로 돌아가요" : "카드를 탭하면 크게 볼 수 있어요";
+    reportRenderMonthMenu();
+  }
+
+  function reportToggleZoom() {
+    reportState.zoom = reportState.zoom === "zoom" ? "fit" : "zoom";
+    const scroll = document.getElementById("reportScroll");
+    const keepTop = scroll ? scroll.scrollTop : 0;
+    reportApplyScale();
+    if (scroll) scroll.scrollTop = keepTop;
+    const tip = document.getElementById("reportTip");
+    if (tip) tip.textContent = reportState.zoom === "zoom" ? "카드를 탭하면 원래 크기로 돌아가요" : "카드를 탭하면 크게 볼 수 있어요";
+  }
+
+  function reportRenderMonthMenu() {
+    const list = document.getElementById("reportMonthList");
+    if (!list) return;
+    const months = reportMonths();
+    list.innerHTML = months
+      .map(
+        (key) =>
+          `<button class="rp-menu-item${key === reportState.month ? " on" : ""}" type="button" data-report-month="${key}">
+            ${reportKeyLabel(key)}
+            ${key === reportState.month ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg>' : ""}
+          </button>`
+      )
+      .join("");
+    list.querySelectorAll("[data-report-month]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        reportState.month = btn.dataset.reportMonth;
+        reportState.zoom = "fit";
+        closeReportMonthMenu();
+        renderReportPage();
+      });
+    });
+  }
+
+  function openReportMonthMenu() {
+    const menu = document.getElementById("reportMonthMenu");
+    const btn = document.getElementById("reportMonthBtn");
+    if (!menu || !btn) return;
+    const open = menu.hidden;
+    menu.hidden = !open;
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) reportRenderMonthMenu();
+  }
+
+  function closeReportMonthMenu() {
+    const menu = document.getElementById("reportMonthMenu");
+    const btn = document.getElementById("reportMonthBtn");
+    if (menu) menu.hidden = true;
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  }
+
+  function releaseScrollLockIfIdle() {
+    const modal = document.getElementById("reportModal");
+    const page = document.getElementById("reportPage");
+    const modalOpen = modal && !modal.hidden;
+    const pageOpen = page && !page.hidden;
+    if (!modalOpen && !pageOpen && !anySheetOpen()) unlockPageScroll();
+  }
+
+  function openReportPage(key) {
+    const months = reportMonths();
+    if (!months.length) {
+      showToast("아직 월간 리포트로 만들 기록이 없어요", 3000);
+      return;
+    }
+    const target = key && months.indexOf(key) >= 0 ? key : months[0];
+    reportState.month = target;
+    reportState.zoom = "fit";
+    const page = document.getElementById("reportPage");
+    if (!page) return;
+    page.hidden = false;
+    closeReportMonthMenu();
+    lockPageScroll();
+    renderReportPage();
+    const scroll = document.getElementById("reportScroll");
+    if (scroll) scroll.scrollTop = 0;
+  }
+
+  function closeReportPage() {
+    const page = document.getElementById("reportPage");
+    if (!page) return;
+    page.hidden = true;
+    closeReportMonthMenu();
+    reportHideSaveSheet();
+    releaseScrollLockIfIdle();
+  }
+
+  /* ---------------- 매월 초 도착 팝업 ---------------- */
+  function reportIsDismissed(key) {
+    try { return localStorage.getItem(REPORT_DISMISS_PREFIX + key) === "1"; } catch (e) { return false; }
+  }
+  function reportDismiss(key) {
+    try { localStorage.setItem(REPORT_DISMISS_PREFIX + key, "1"); } catch (e) {}
+  }
+
+  function fillReportModal(key, st) {
+    const badge = document.getElementById("rpModalBadge");
+    if (badge) badge.textContent = `${reportKeyLabel(key)} 리포트`;
+    const mCount = document.getElementById("rpModalCount");
+    if (mCount) mCount.innerHTML = `${st.count}<u>회</u>`;
+    const mTime = document.getElementById("rpModalTime");
+    if (mTime) mTime.innerHTML = reportHm(st.mins);
+    const mDist = document.getElementById("rpModalDist");
+    if (mDist) mDist.innerHTML = `${Number(st.km || 0).toFixed(1)}<u>km</u>`;
+    const btn = document.getElementById("rpModalOpen");
+    if (btn) btn.dataset.month = key;
+    const never = document.getElementById("rpModalNever");
+    if (never) never.dataset.month = key;
+  }
+
+  function maybeShowReportModal() {
+    if (reportState.modalShown) return;
+    const page = document.getElementById("reportPage");
+    const modal = document.getElementById("reportModal");
+    if (!modal || !page) return;
+    if (!page.hidden || !modal.hidden) return;
+    if (document.body.classList.contains("sheet-open")) return;
+    const items = loadAllItems();
+    if (!items.length) return;
+    const prevKey = reportKeyShift(reportKeyToday(), -1);
+    const st = reportMonthStats(items, prevKey);
+    if (!st.count) return;
+    if (reportIsDismissed(prevKey)) return;
+    reportState.modalShown = true;
+    fillReportModal(prevKey, st);
+    modal.hidden = false;
+    lockPageScroll();
+  }
+
+  function scheduleReportModalCheck(delay) {
+    if (reportState.modalShown) return;
+    if (reportModalTimer) clearTimeout(reportModalTimer);
+    reportModalTimer = setTimeout(() => {
+      reportModalTimer = null;
+      maybeShowReportModal();
+    }, typeof delay === "number" ? delay : 800);
+  }
+
+  function closeReportModal() {
+    const modal = document.getElementById("reportModal");
+    if (modal) modal.hidden = true;
+    releaseScrollLockIfIdle();
+  }
+
+  /* ---------------- PNG 저장 ---------------- */
+  function reportIsIOS() {
+    const ua = navigator.userAgent || "";
+    return /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  }
+
+  function reportLoadScript(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = src;
+      s.async = true;
+      s.onload = () => resolve(true);
+      s.onerror = () => reject(new Error("script"));
+      document.head.appendChild(s);
+    });
+  }
+
+  async function reportFontsReady() {
+    if (!document.fonts || !document.fonts.load) return;
+    const sample = "운동 리포트 2026년 12월 동클의 코멘트 성장 포인트 새로운 시작 무리 주의";
+    const weights = [400, 500, 600, 700, 800];
+    try {
+      await Promise.all(weights.map((w) => document.fonts.load(`${w} 20px "Pretendard Variable"`, sample)));
+    } catch (e) {}
+    try { await document.fonts.ready; } catch (e) {}
+  }
+
+  async function reportBuildCanvas() {
+    if (!window.html2canvas) await reportLoadScript("./vendor/html2canvas.min.js");
+    if (!window.html2canvas) throw new Error("html2canvas");
+    const d = reportBuild(reportState.month);
+    const host = document.createElement("div");
+    host.setAttribute("aria-hidden", "true");
+    host.style.cssText = `position:fixed;left:-12000px;top:0;width:${REPORT_CARD_W}px;background:#ffffff;z-index:-1;`;
+    host.innerHTML = reportCardHtml(d);
+    document.body.appendChild(host);
+    try {
+      await reportFontsReady();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const node = host.firstElementChild;
+      reportFitCard(node);
+      await new Promise((r) => requestAnimationFrame(r));
+      reportFitCard(node);
+      const canvas = await window.html2canvas(node, {
+        scale: 2,
+        backgroundColor: "#ffffff",
+        logging: false,
+        useCORS: true,
+        width: REPORT_CARD_W,
+        height: REPORT_CARD_H,
+        windowWidth: 900,
+        windowHeight: 1400
+      });
+      return { canvas, data: d };
+    } finally {
+      host.remove();
+    }
+  }
+
+  async function saveReportImage() {
+    if (reportState.busy) return;
+    reportState.busy = true;
+    const btn = document.getElementById("reportSaveBtn");
+    if (btn) { btn.disabled = true; btn.classList.add("is-busy"); }
+    try {
+      const { canvas, data } = await reportBuildCanvas();
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!blob || !blob.size) throw new Error("empty");
+      const name = `운동리포트_${data.key}.png`;
+      reportState.blob = blob;
+      reportState.blobName = name;
+      if (reportIsIOS()) {
+        reportShowSaveSheet(blob, name);
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        a.rel = "noopener";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 20000);
+        showToast(`${name} 저장했어요`, 3400);
+      }
+    } catch (err) {
+      showToast("이미지를 만들지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요", 4000);
+    } finally {
+      reportState.busy = false;
+      if (btn) { btn.disabled = false; btn.classList.remove("is-busy"); }
+    }
+  }
+
+  // 아이폰(사파리·홈 화면 앱)은 파일 내려받기가 막혀 있어, 이미지를 띄우고 길게 눌러 저장하게 안내한다.
+  function reportShowSaveSheet(blob, name) {
+    const wrap = document.getElementById("rpSaveSheet");
+    const img = document.getElementById("rpSaveImg");
+    if (!wrap || !img) return;
+    if (reportState.blobUrl) URL.revokeObjectURL(reportState.blobUrl);
+    reportState.blobUrl = URL.createObjectURL(blob);
+    img.src = reportState.blobUrl;
+    const nameEl = document.getElementById("rpSaveName");
+    if (nameEl) nameEl.textContent = name;
+    wrap.hidden = false;
+  }
+
+  function reportHideSaveSheet() {
+    const wrap = document.getElementById("rpSaveSheet");
+    if (!wrap) return;
+    wrap.hidden = true;
+    const img = document.getElementById("rpSaveImg");
+    if (img) img.removeAttribute("src");
+    if (reportState.blobUrl) {
+      setTimeout(() => {
+        try { URL.revokeObjectURL(reportState.blobUrl); } catch (e) {}
+      }, 1000);
+      reportState.blobUrl = "";
+    }
+  }
+
+  async function reportShareImage() {
+    if (!reportState.blob) return;
+    const file = new File([reportState.blob], reportState.blobName || "운동리포트.png", { type: "image/png" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: "운동 리포트" });
+        return;
+      } catch (e) {
+        if (e && e.name === "AbortError") return;
+      }
+    }
+    showToast("이미지를 길게 눌러 '사진에 저장'을 눌러 주세요", 3600);
+  }
+
+  /* ---------------- 카톡으로 공유 ---------------- */
+  async function reportShareKakao() {
+    const d = reportBuild(reportState.month);
+    const st = d.cur;
+    const title = `${reportKeyLabel(d.key)} 운동 리포트`;
+    const desc = `${st.count}회 · ${reportHm(st.mins)} · ${Number(st.km || 0).toFixed(1)}km`;
+
+    if (KAKAO_JS_KEY) {
+      try {
+        if (!window.Kakao) await reportLoadScript("https://t1.kakaocdn.net/kakao_js_sdk/2.7.2/kakao.min.js");
+        if (window.Kakao) {
+          if (!window.Kakao.isInitialized()) window.Kakao.init(KAKAO_JS_KEY);
+          window.Kakao.Share.sendDefault({
+            objectType: "feed",
+            content: {
+              title,
+              description: desc,
+              imageUrl: `${REPORT_SHARE_URL}icon-v2-512.png`,
+              link: { mobileWebUrl: REPORT_SHARE_URL, webUrl: REPORT_SHARE_URL }
+            },
+            buttons: [{ title: "리포트 보기", link: { mobileWebUrl: REPORT_SHARE_URL, webUrl: REPORT_SHARE_URL } }]
+          });
+          return;
+        }
+      } catch (e) {}
+    }
+
+    const text = `${title}\n${desc}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, text, url: REPORT_SHARE_URL });
+        return;
+      } catch (e) {
+        if (e && e.name === "AbortError") return;
+      }
+    }
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(`${text}\n${REPORT_SHARE_URL}`);
+        copied = true;
+      }
+    } catch (e) {}
+    if (!copied) copied = reportCopyText(`${text}\n${REPORT_SHARE_URL}`);
+    if (copied) showToast("공유 문구를 복사했어요. 카카오톡에 붙여 넣어 주세요", 4000);
+    else showToast("공유를 시작하지 못했어요. 화면을 캡처해 보내 주세요", 3400);
+  }
+
+  // 클립보드 API 를 못 쓰는 브라우저(구형 사파리·데스크톱)에서도 복사되게 한다.
+  function reportCopyText(text) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;";
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /* ---------------- 연결 ---------------- */
+  function bindReportUI() {
+    const openBtn = document.getElementById("reportBtn");
+    if (openBtn) openBtn.addEventListener("click", () => openReportPage(reportMonths()[0]));
+
+    const backBtn = document.getElementById("reportBackBtn");
+    if (backBtn) backBtn.addEventListener("click", closeReportPage);
+
+    const monthBtn = document.getElementById("reportMonthBtn");
+    if (monthBtn) monthBtn.addEventListener("click", (e) => { e.stopPropagation(); openReportMonthMenu(); });
+
+    const frame = document.getElementById("reportFrame");
+    if (frame) {
+      frame.addEventListener("click", (e) => {
+        if (e.target.closest("a,button")) return;
+        reportToggleZoom();
+      });
+    }
+
+    const saveBtn = document.getElementById("reportSaveBtn");
+    if (saveBtn) saveBtn.addEventListener("click", saveReportImage);
+    const kakaoBtn = document.getElementById("reportKakaoBtn");
+    if (kakaoBtn) kakaoBtn.addEventListener("click", reportShareKakao);
+
+    const closeSave = document.getElementById("rpSaveSheetClose");
+    if (closeSave) closeSave.addEventListener("click", reportHideSaveSheet);
+    const shareImg = document.getElementById("rpSaveSheetShare");
+    if (shareImg) shareImg.addEventListener("click", reportShareImage);
+
+    const modalOpen = document.getElementById("rpModalOpen");
+    if (modalOpen) {
+      modalOpen.addEventListener("click", () => {
+        const key = modalOpen.dataset.month || reportKeyShift(reportKeyToday(), -1);
+        closeReportModal();
+        openReportPage(key);
+      });
+    }
+    const modalNever = document.getElementById("rpModalNever");
+    if (modalNever) {
+      modalNever.addEventListener("click", () => {
+        const key = modalNever.dataset.month || reportKeyShift(reportKeyToday(), -1);
+        reportDismiss(key);
+        closeReportModal();
+        showToast("이 달 리포트는 다시 띄우지 않을게요", 3000);
+      });
+    }
+    const modalLater = document.getElementById("rpModalLater");
+    if (modalLater) modalLater.addEventListener("click", closeReportModal);
+
+    // 바깥을 눌러도 '나중에'와 같게 닫는다. (다음에 앱을 열면 다시 한 번 알려 준다)
+    const scrim = document.getElementById("rpModalScrim");
+    if (scrim) scrim.addEventListener("click", closeReportModal);
+
+    document.addEventListener("click", (e) => {
+      const menu = document.getElementById("reportMonthMenu");
+      if (!menu || menu.hidden) return;
+      if (e.target.closest("#reportMonthMenu") || e.target.closest("#reportMonthBtn")) return;
+      closeReportMonthMenu();
+    });
+
+    window.addEventListener("resize", () => {
+      const page = document.getElementById("reportPage");
+      if (page && !page.hidden) reportApplyScale();
+    });
+  }
+
   bindCalendarSwipe();
   bindSwipeList(document.getElementById("dayItems"));
   bindSwipeList(document.getElementById("logList"));
@@ -4586,6 +5599,8 @@
     } catch (e) {}
   }
   initCloud();
+  bindReportUI();
+  scheduleReportModalCheck(900);
 })();
 
 /* 홈 화면에 추가 안내: 인앱 브라우저 / iOS / Android 중 지금 기기에 맞는 방법 하나만 띄운다 */
