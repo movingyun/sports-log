@@ -4295,3 +4295,18 @@ html, body { background: #000; }
   justify-content: center;
 }
 #shareSaveSheet .rp-save-imgwrap img { width: 100%; height: auto; }
+
+/* 복사가 막힌 화면에서 보여 주는 문구: 길게 눌러 선택·복사할 수 있게 둔다 */
+.sh-copy-box {
+  background: #0A0A0C;
+  border-radius: 12px;
+  padding: 14px 15px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: #F2F2F7;
+  letter-spacing: -0.01em;
+  word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}
