@@ -714,6 +714,19 @@
     </div>
   </div>
 
+  <!-- 복사가 막힌 화면(미니앱·구형 브라우저)에서도 문구를 쓸 수 있게 그대로 보여 준다 -->
+  <div class="rp-save-sheet" id="shareCopySheet" hidden role="dialog" aria-modal="true" aria-labelledby="shareCopyTitle">
+    <div class="rp-save-inner">
+      <div class="rp-save-head">
+        <div class="rp-save-title" id="shareCopyTitle">공유 문구</div>
+        <button class="rp-save-close" id="shareCopyClose" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div class="rp-save-tip">문구를 <b>길게 눌러</b> 복사한 뒤 카톡에 붙여 넣어 주세요.</div>
+      <div class="sh-copy-box" id="shareCopyBox"></div>
+      <button class="rp-save-share" id="shareCopyDone" type="button">닫기</button>
+    </div>
+  </div>
+
   <!-- Backup sheet -->
   <div class="sheet-backdrop" id="backupBackdrop" role="dialog" aria-modal="true" aria-labelledby="backupTitle">
     <div class="sheet">

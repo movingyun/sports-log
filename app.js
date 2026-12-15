@@ -4602,8 +4602,12 @@
         return;
       }
       const copied = await shareCopyText(text);
-      if (copied) showToast("공유 문구를 복사했어요. 카톡에 붙여 넣어 주세요", 3600);
-      else showToast("공유를 시작하지 못했어요. 사진 저장을 눌러 주세요", 3600);
+      if (copied) {
+        showToast("공유 문구를 복사했어요. 카톡에 붙여 넣어 주세요", 3600);
+      } else {
+        shareShowCopyPanel(text);
+        showToast("문구를 길게 눌러 복사해 주세요", 3200);
+      }
     } finally {
       shareState.busy = false;
       if (btn) btn.disabled = false;
@@ -4614,7 +4618,26 @@
     if (!shareState.item) return;
     const text = shareTextOf(shareState.item);
     const ok = await shareCopyText(text);
-    showToast(ok ? "공유 문구를 복사했어요" : "복사하지 못했어요. 화면을 캡처해 주세요", ok ? 2400 : 3200);
+    if (ok) {
+      showToast("공유 문구를 복사했어요", 2400);
+      return;
+    }
+    // 복사가 막힌 화면(미니앱·일부 브라우저)에서는 문구를 그대로 보여주고 길게 눌러 복사하게 한다.
+    shareShowCopyPanel(text);
+    showToast("문구를 길게 눌러 복사해 주세요", 3200);
+  }
+
+  function shareShowCopyPanel(text) {
+    const wrap = document.getElementById("shareCopySheet");
+    const box = document.getElementById("shareCopyBox");
+    if (!wrap || !box) return;
+    box.textContent = text;
+    wrap.hidden = false;
+  }
+
+  function shareHideCopyPanel() {
+    const wrap = document.getElementById("shareCopySheet");
+    if (wrap) wrap.hidden = true;
   }
 
   (function bindShareUI() {
@@ -4642,6 +4665,10 @@
     if (previewClose) previewClose.addEventListener("click", shareHidePreview);
     const previewShare = document.getElementById("shareSaveShare");
     if (previewShare) previewShare.addEventListener("click", shareSendImage);
+    const copyClose = document.getElementById("shareCopyClose");
+    if (copyClose) copyClose.addEventListener("click", shareHideCopyPanel);
+    const copyDone = document.getElementById("shareCopyDone");
+    if (copyDone) copyDone.addEventListener("click", shareHideCopyPanel);
   })();
 
   document.getElementById("openAddBtn").addEventListener("click", () => {
