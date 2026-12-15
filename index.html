@@ -156,7 +156,7 @@
 
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-  <link rel="stylesheet" href="./styles.css?v=1.3.0" />
+  <link rel="stylesheet" href="./styles.css?v=1.3.1" />
 </head>
 <body>
   <!-- 첫 화면 뼈대: 실제 화면(app.js 의 render)이 그려지면 사라진다 -->
@@ -504,7 +504,13 @@
         <div class="sheet-handle"></div>
         <div class="sheet-head">
           <h3 class="sheet-title" id="sheetTitle">운동 등록</h3>
-          <button class="close-btn" id="closeSheetBtn" type="button" aria-label="닫기">✕</button>
+          <div class="sheet-head-tools">
+            <!-- 저장된 기록을 열었을 때만 보인다 (v1.3.1 개별 운동 공유) -->
+            <button class="sheet-share-btn" id="sheetShareBtn" type="button" aria-label="운동 공유하기" title="공유" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3.4v11.2" /><path d="M8 7.2 12 3.3l4 3.9" /><path d="M6.4 10.4H5.3A1.8 1.8 0 0 0 3.5 12.2v6.9a1.8 1.8 0 0 0 1.8 1.8h13.4a1.8 1.8 0 0 0 1.8-1.8v-6.9a1.8 1.8 0 0 0-1.8-1.8h-1.1" /></svg>
+            </button>
+            <button class="close-btn" id="closeSheetBtn" type="button" aria-label="닫기">✕</button>
+          </div>
         </div>
       </div>
 
@@ -660,6 +666,54 @@
     </div>
   </div>
 
+  <!-- 운동 공유 시트 (v1.3.1): 시안 1 · 애플 피트니스 다크 카드 -->
+  <div class="sheet-backdrop" id="shareBackdrop" role="dialog" aria-modal="true" aria-labelledby="shareTitle">
+    <div class="sheet sh-sheet">
+      <div class="sheet-top">
+        <div class="sheet-handle"></div>
+        <div class="sheet-head">
+          <h3 class="sheet-title" id="shareTitle">운동 공유하기</h3>
+          <button class="close-btn" id="closeShareBtn" type="button" aria-label="닫기">✕</button>
+        </div>
+      </div>
+
+      <p class="sh-cap">스토리·카톡에 바로 올릴 수 있어요</p>
+
+      <div class="sh-card-wrap" id="shareCardWrap"></div>
+
+      <div class="sh-acts">
+        <div class="sh-row">
+          <button class="sh-btn ghost" id="shareSaveBtn" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3.5v11" /><path d="M8 10.6l4 4 4-4" /><path d="M4.5 17.2v2.1A1.2 1.2 0 0 0 5.7 20.5h12.6a1.2 1.2 0 0 0 1.2-1.2v-2.1" /></svg>
+            사진 저장
+          </button>
+          <button class="sh-btn primary" id="shareSendBtn" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3.4v11.2" /><path d="M8 7.2 12 3.3l4 3.9" /><path d="M6.4 10.4H5.3A1.8 1.8 0 0 0 3.5 12.2v6.9a1.8 1.8 0 0 0 1.8 1.8h13.4a1.8 1.8 0 0 0 1.8-1.8v-6.9a1.8 1.8 0 0 0-1.8-1.8h-1.1" /></svg>
+            공유하기
+          </button>
+        </div>
+        <button class="sh-btn text" id="shareCopyBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2.4" /><path d="M15 5.6V5a1.8 1.8 0 0 0-1.8-1.8H5.8A1.8 1.8 0 0 0 4 5v7.4A1.8 1.8 0 0 0 5.8 14h.6" /></svg>
+          텍스트 복사
+        </button>
+      </div>
+      <div class="sh-safe"></div>
+    </div>
+  </div>
+
+  <!-- 아이폰: 만든 공유 카드 이미지를 띄우고 길게 눌러 저장하도록 안내 -->
+  <div class="rp-save-sheet" id="shareSaveSheet" hidden role="dialog" aria-modal="true" aria-labelledby="shareSaveTitle">
+    <div class="rp-save-inner">
+      <div class="rp-save-head">
+        <div class="rp-save-title" id="shareSaveTitle">이미지가 준비됐어요</div>
+        <button class="rp-save-close" id="shareSaveClose" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div class="rp-save-tip">이미지를 <b>길게 눌러</b> '사진에 저장'을 눌러 주세요.<br /><span class="rp-save-name" id="shareSaveName"></span></div>
+      <div class="rp-save-imgwrap"><img id="shareSaveImg" alt="운동 공유 카드 이미지" /></div>
+      <button class="rp-save-share" id="shareSaveShare" type="button">공유하기</button>
+    </div>
+  </div>
+
   <!-- Backup sheet -->
   <div class="sheet-backdrop" id="backupBackdrop" role="dialog" aria-modal="true" aria-labelledby="backupTitle">
     <div class="sheet">
@@ -710,6 +764,6 @@
       window.addEventListener("load", function () { setTimeout(hide, 1500); }, { once: true });
     })();
   </script>
-  <script src="./app.js?v=1.3.0"></script>
+  <script src="./app.js?v=1.3.1"></script>
 </body>
 </html>

@@ -3988,3 +3988,310 @@ html, body { background: #000; }
 .rp-card.is-tighter .rp-cnote { padding: 7px 0; }
 .rp-card.is-tighter .rp-footer { padding-top: 2mm; }
 .rp-brand span { color: #8E8E93; font-weight: 400; }
+
+/* ================================================================
+   v1.3.1 — 개별 운동 공유 (시안 1 · 애플 피트니스 다크 카드)
+   기록 수정 시트 상단 공유 아이콘 → '운동 공유하기' 시트.
+   카드는 html2canvas 로 PNG 를 만들기 때문에 바깥 스타일에 기대지 않고
+   색·크기를 이 블록 안에서 모두 정해 둔다.
+   ================================================================ */
+.sheet-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sheet-share-btn {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #F2F2F7;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+.sheet-share-btn svg { width: 21px; height: 21px; display: block; }
+.sheet-share-btn:active { opacity: 0.55; }
+
+#shareBackdrop { z-index: 70; }
+
+.sh-sheet { padding-bottom: 10px; }
+
+.sh-cap {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+  letter-spacing: -0.01em;
+  line-height: 17px;
+}
+
+.sh-card-wrap { margin-top: 14px; }
+
+/* ---- 다크 카드 ---- */
+.sh-card {
+  background: #141416;
+  border-radius: 22px;
+  padding: 20px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.055), 0 18px 40px rgba(0, 0, 0, 0.5);
+  color: #FFFFFF;
+}
+
+.sh-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sh-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px 5px 8px;
+  border-radius: 8px;
+  background: var(--sh-soft, rgba(10, 132, 255, 0.15));
+  color: var(--sh-color, #7CBEFF);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+.sh-badge .sh-em {
+  font-size: 12.5px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+}
+.sh-badge .sport-svg-icon { width: 13px; height: 13px; }
+
+.sh-when { text-align: right; }
+.sh-when .sh-d {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #D1D1D6;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.sh-when .sh-t {
+  font-size: 11px;
+  font-weight: 500;
+  color: #6E6E73;
+  margin-top: 3px;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.sh-rule {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.07);
+  margin: 15px 0 14px;
+}
+
+.sh-big {
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1;
+  color: #FFFFFF;
+  font-variant-numeric: tabular-nums;
+}
+.sh-big em {
+  font-style: normal;
+  font-size: 21px;
+  font-weight: 700;
+  color: #B9B9BE;
+  letter-spacing: -0.02em;
+  margin: 0 1px;
+}
+.sh-big u { text-decoration: none; }
+
+.sh-sub {
+  margin-top: 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #8E8E93;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.sh-sub i { font-style: normal; color: #3A3A3C; margin: 0 6px; }
+
+.sh-inner {
+  background: #0A0A0C;
+  border-radius: 14px;
+  padding: 11px 13px 8px;
+  margin-top: 14px;
+}
+.sh-ih {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.sh-ih b {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #48484A;
+  letter-spacing: 0.08em;
+}
+.sh-ih span {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #48484A;
+  font-variant-numeric: tabular-nums;
+}
+
+.sh-sr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 27px;
+}
+.sh-sr + .sh-sr { border-top: 1px solid rgba(255, 255, 255, 0.05); }
+.sh-sr .sh-sc {
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #FFFFFF;
+  font-variant-numeric: tabular-nums;
+}
+.sh-sr .sh-nm {
+  flex: 1;
+  margin-left: 10px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #6E6E73;
+  letter-spacing: -0.01em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sh-sr .sh-rs {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #30D158;
+  flex: none;
+  margin-left: 8px;
+}
+.sh-sr .sh-rs.l { color: #FF453A; }
+.sh-sr .sh-rs.d { color: #8E8E93; }
+
+.sh-kv {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+}
+.sh-kv + .sh-kv { border-top: 1px solid rgba(255, 255, 255, 0.05); }
+.sh-kv .sh-k {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #6E6E73;
+  letter-spacing: -0.01em;
+  flex: none;
+}
+.sh-kv .sh-v {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #F2F2F7;
+  letter-spacing: -0.015em;
+  text-align: right;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.sh-note {
+  margin-top: 8px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #8E8E93;
+  line-height: 16px;
+  letter-spacing: -0.01em;
+  word-break: break-word;
+}
+
+.sh-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 15px;
+}
+.sh-place {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: #8E8E93;
+  letter-spacing: -0.01em;
+}
+.sh-place svg { width: 11px; height: 11px; opacity: 0.8; flex: none; }
+.sh-place span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-brand {
+  flex: none;
+  font-size: 9px;
+  font-weight: 700;
+  color: #57575C;
+  letter-spacing: 0.14em;
+}
+
+/* ---- 하단 버튼 ---- */
+.sh-acts { margin-top: 16px; }
+.sh-row { display: flex; gap: 9px; }
+
+.sh-btn {
+  height: 48px;
+  border: 0;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-family: inherit;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  cursor: pointer;
+}
+.sh-btn svg { width: 16px; height: 16px; flex: none; }
+.sh-btn.ghost { flex: 1; background: #1C1C1E; color: #F2F2F7; }
+.sh-btn.ghost:active { background: #2C2C2E; }
+.sh-btn.primary {
+  flex: 1;
+  background: #30D158;
+  color: #04120A;
+  box-shadow: 0 8px 22px rgba(48, 209, 88, 0.28);
+}
+.sh-btn.primary:active { background: #28B94C; }
+.sh-btn.text {
+  width: 100%;
+  height: 40px;
+  margin-top: 9px;
+  background: transparent;
+  color: #8E8E93;
+  font-size: 13.5px;
+  font-weight: 600;
+  gap: 6px;
+}
+.sh-btn.text svg { width: 14px; height: 14px; opacity: 0.85; }
+.sh-btn.text:active { color: #F2F2F7; }
+.sh-btn[disabled] { opacity: 0.6; }
+
+.sh-safe { height: calc(6px + env(safe-area-inset-bottom)); }
+
+/* 공유 카드 미리보기는 다크 카드라 흰 배경 대신 어두운 바탕에 띄운다 */
+#shareSaveSheet .rp-save-imgwrap {
+  background: #141416;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#shareSaveSheet .rp-save-imgwrap img { width: 100%; height: auto; }
