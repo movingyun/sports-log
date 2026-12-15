@@ -4054,6 +4054,9 @@
     const defaultMode = presetMode || (targetDate < todayStr() ? "done" : "plan");
     document.getElementById("sheetTitle").textContent = "운동 등록";
     document.getElementById("editId").value = "";
+    // 아직 저장 전인 새 기록은 공유할 것이 없다 → 공유 버튼을 숨긴다.
+    const shareBtnNew = document.getElementById("sheetShareBtn");
+    if (shareBtnNew) shareBtnNew.hidden = true;
     state.confirmSheetDelete = false;
     state.manualModePicked = false;
     // 종목 탭을 골라 둔 게 아니면 가장 많이 등록한 종목이 먼저 선택되게 한다.
@@ -4099,6 +4102,9 @@
     if (!w) return;
     document.getElementById("sheetTitle").textContent = convertToDone ? "운동 완료 기록" : "수정하기";
     document.getElementById("editId").value = w.id;
+    // 저장된 기록을 열었을 때만 공유 아이콘을 보여 준다.
+    const shareBtnEdit = document.getElementById("sheetShareBtn");
+    if (shareBtnEdit) shareBtnEdit.hidden = false;
     state.confirmSheetDelete = false;
     state.manualModePicked = true;
     state.formSport = w.sport || "tennis";
@@ -4159,6 +4165,484 @@
     renderPlaceSuggestions();
     openSheetModal(sheetBackdrop);
   }
+
+  /* ---------------- 개별 운동 공유 (v1.3.1 · 시안 1) ---------------- */
+  // 기록 하나를 애플 피트니스 다크 카드 한 장으로 만들어 사진 저장·기기 공유·텍스트 복사를 한다.
+  // 카드 모양은 styles.css 의 .sh-* 블록에 있고, html2canvas 로 같은 마크업을 그대로 PNG 로 굽는다.
+  const shareState = { item: null, busy: false, blob: null, blobUrl: "", name: "" };
+  const SHARE_CARD_W = 358;
+  const SHARE_PIN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11Z" /><circle cx="12" cy="10" r="2.4" /></svg>';
+
+  function shareDateLabel(w) {
+    const m = String(w.date || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return String(w.date || "");
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return `${m[1]}.${m[2]}.${m[3]} (${WEEKDAY_KO[d.getDay()]})`;
+  }
+
+  function shareTimeLabel(w) {
+    const legacy = String(w.time || "");
+    const from = String(w.timeFrom || legacy.split("~")[0] || "").trim();
+    const to = String(w.timeTo || legacy.split("~")[1] || "").trim();
+    if (from && to) return `${from} – ${to}`;
+    return from || to || "";
+  }
+
+  function shareMinsOf(w) {
+    const d = Number(w.duration) || 0;
+    if (d) return d;
+    const clock = (t) => {
+      const m = String(t || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+      return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+    };
+    const a = clock(w.timeFrom), b = clock(w.timeTo);
+    if (a !== null && b !== null && b > a) return b - a;
+    return 0;
+  }
+
+  // 큰 숫자 옆에 작게 붙는 단위: 50<em>분</em> · 1<em>시간</em> 20<em>분</em>
+  function shareBigDuration(mins) {
+    const m = Number(mins) || 0;
+    if (!m) return "";
+    const h = Math.floor(m / 60), mm = m % 60;
+    if (h && mm) return `${h}<em>시간</em> ${mm}<em>분</em>`;
+    if (h) return `${h}<em>시간</em>`;
+    return `${mm}<em>분</em>`;
+  }
+
+  function shareNum(v) {
+    const n = Number(v) || 0;
+    return String(Math.round(n * 100) / 100);
+  }
+
+  function shareTrunc(v, n) {
+    const t = String(v == null ? "" : v).trim();
+    return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+  }
+
+  // 크로스핏 카드의 큰 숫자: AMRAP 5R+7 · FOR TIME 08:42 · EMOM 10분 · TABATA 8세트
+  function shareWodBig(w) {
+    const type = String(w.crossfitType || "");
+    const wod = wodOf(w);
+    if (type === "amrap") {
+      const rounds = String(wod.rounds || "").trim();
+      const extra = String(wod.extraReps || "").trim();
+      if (rounds) return `${escapeHtml(rounds)}<em>R</em>${extra ? `+${escapeHtml(extra)}` : ""}`;
+      const mins = String(wod.minutes || "").trim();
+      return mins ? `${escapeHtml(mins)}<em>분</em>` : "AMRAP";
+    }
+    if (type === "fortime") {
+      const clock = wodClockText(w);
+      return clock ? escapeHtml(clock) : "FOR TIME";
+    }
+    if (type === "emom") {
+      const mins = String(wod.minutes || "").trim();
+      return mins ? `${escapeHtml(mins)}<em>분</em>` : "EMOM";
+    }
+    return `${wodSetCountOf(w)}<em>세트</em>`;
+  }
+
+  // 카드에 들어갈 값: 종목마다 큰 숫자·설명 줄·내부 블록이 다르다.
+  // 값이 없는 항목은 빈칸을 두지 않고 아예 빼서 카드가 깔끔하게 남는다.
+  function shareCardData(w) {
+    const sp = sportMap[w.sport] || sportMap.other;
+    const label = sportFullLabel(w);
+    const isPlan = w.status === "plan";
+    const mins = shareMinsOf(w);
+    const durTxt = mins ? formatDuration(mins) : "";
+    const memo = shareTrunc(w.memo, 90);
+    const d = {
+      sp,
+      label,
+      isPlan,
+      date: shareDateLabel(w),
+      time: shareTimeLabel(w),
+      place: String(w.place || "").trim(),
+      big: "",
+      sub: [],
+      innerTitle: "",
+      innerRight: "",
+      rows: [],
+      note: "",
+      keyText: ""
+    };
+
+    const matches = (isPlan ? [] : getItemMatches(w)).filter((m) =>
+      String(m.myScore == null ? "" : m.myScore).trim() !== "" ||
+      String(m.oppScore == null ? "" : m.oppScore).trim() !== "" ||
+      String(m.result || "").trim() !== "" ||
+      String(m.score || "").trim() !== ""
+    );
+    const racket = w.sport === "tennis" || w.sport === "badminton" || w.sport === "soccer";
+
+    if (racket && matches.length) {
+      let win = 0, draw = 0, loss = 0;
+      matches.forEach((m) => {
+        const r = getMatchResult(m);
+        if (r === "win") win++;
+        else if (r === "loss") loss++;
+        else if (r === "draw") draw++;
+      });
+      const games = matches.length;
+      const decided = win + draw + loss;
+      const pct = decided ? Math.round((win / decided) * 100) : 0;
+      d.big = [`${win}<em>승</em>`, draw ? `${draw}<em>무</em>` : "", `${loss}<em>패</em>`].filter(Boolean).join(" ");
+      d.sub = [decided ? `승률 ${pct}%` : "", `${games}경기`, durTxt].filter(Boolean);
+      d.innerTitle = "게임 스코어";
+      d.innerRight = shareTrunc(matches[0] && matches[0].myTeam, 12) || `${games}게임`;
+      const shown = matches.slice(0, 8);
+      d.rows = shown.map((m, i) => {
+        const res = getMatchResult(m);
+        return {
+          kind: "score",
+          sc: matchScoreText(m).replace(":", " : "),
+          nm: `${i + 1}게임${m.opponent ? ` · ${shareTrunc(m.opponent, 10)}` : ""}`,
+          rs: RES_LABEL[res] || "",
+          cls: res === "loss" ? "l" : (res === "draw" ? "d" : "")
+        };
+      });
+      if (matches.length > shown.length) {
+        d.rows.push({ kind: "kv", k: "그 외", v: `${matches.length - shown.length}게임` });
+      }
+      d.keyText = [`${win}승 ${loss}패`, decided ? `승률 ${pct}%` : ""].filter(Boolean).join(" · ");
+      d.note = memo;
+    } else if (!isPlan && w.sport === "running") {
+      const km = Number(w.distance) || 0;
+      const pace = normalizePaceDisplay(w.pace, mins, km);
+      if (km > 0) {
+        d.big = `${shareNum(km)}<em>km</em>`;
+        d.sub = [pace ? `페이스 ${pace}` : "", durTxt].filter(Boolean);
+        d.keyText = [`${shareNum(km)}km`, pace].filter(Boolean).join(" · ");
+      } else {
+        d.big = shareBigDuration(mins) || escapeHtml(label);
+        d.sub = ["러닝"].filter(Boolean);
+        if (pace || durTxt) {
+          d.innerTitle = "러닝 기록";
+          d.rows = [
+            pace ? { kind: "kv", k: "페이스", v: pace } : null,
+            durTxt ? { kind: "kv", k: "운동 시간", v: durTxt } : null
+          ].filter(Boolean);
+        }
+        d.keyText = [durTxt, pace].filter(Boolean).join(" · ") || "러닝";
+      }
+      d.note = memo;
+    } else if (!isPlan && w.sport === "fitness") {
+      const sets = getItemSets(w).filter((s) =>
+        String(s.exercise || "").trim() || String(s.reps || "").trim() || String(s.weight || "").trim()
+      );
+      const names = [];
+      sets.forEach((s) => {
+        const n = String(s.exercise || "").trim();
+        if (n && names.indexOf(n) === -1) names.push(n);
+      });
+      if (sets.length) {
+        const nameText = names.length ? (names.length === 1 ? names[0] : `${names[0]} 외 ${names.length - 1}종`) : "";
+        d.big = `${sets.length}<em>세트</em>`;
+        d.sub = [nameText, durTxt].filter(Boolean);
+        d.innerTitle = "세트 기록";
+        d.innerRight = `${sets.length}세트`;
+        d.rows = sets.slice(0, 6).map((s) => {
+          const weight = s.bodyweight ? "맨몸" : (String(s.weight || "").trim() ? `${String(s.weight).trim()}kg` : "");
+          const reps = String(s.reps || "").trim() ? `× ${String(s.reps).trim()}` : "";
+          return { kind: "kv", k: String(s.exercise || "운동").trim(), v: [weight, reps].filter(Boolean).join(" ") || "-" };
+        });
+        if (sets.length > 6) d.rows.push({ kind: "kv", k: "그 외", v: `${sets.length - 6}세트` });
+        d.keyText = [`${sets.length}세트`, nameText].filter(Boolean).join(" · ");
+      } else {
+        d.big = shareBigDuration(mins) || escapeHtml(label);
+        d.sub = ["헬스"].filter(Boolean);
+        d.keyText = durTxt || "헬스";
+      }
+      d.note = memo;
+    } else if (!isPlan && w.sport === "yoga") {
+      const style = String(w.yogaStyle || "").trim();
+      const focus = (Array.isArray(w.yogaFocus) ? w.yogaFocus : []).filter(Boolean);
+      d.big = shareBigDuration(mins) || escapeHtml(label);
+      d.sub = [style, focus.length ? focus.join(" · ") : ""].filter(Boolean);
+      d.keyText = [durTxt, style, focus.length ? focus.join(", ") : ""].filter(Boolean).join(" · ") || "요가";
+      d.note = memo;
+    } else if (!isPlan && w.sport === "pilates") {
+      const p = pilatesParts(w);
+      d.big = shareBigDuration(mins) || escapeHtml(label);
+      d.sub = [p.cls, p.equip.length ? p.equip.join(" · ") : "", p.focus.length ? p.focus.join(" · ") : ""].filter(Boolean);
+      d.keyText = [durTxt, p.cls, p.equip.join(", "), p.focus.join(", ")].filter(Boolean).join(" · ") || "필라테스";
+      d.note = memo;
+    } else if (!isPlan && w.sport === "crossfit" && WOD_LABEL[String(w.crossfitType || "")]) {
+      const type = String(w.crossfitType);
+      const wod = wodOf(w);
+      d.big = shareWodBig(w);
+      d.sub = [WOD_LABEL[type], durTxt].filter(Boolean);
+      const moves = (Array.isArray(wod.moves) ? wod.moves : [])
+        .filter((m) => String(m && m.name || "").trim() || String(m && m.reps || "").trim());
+      if (moves.length) {
+        d.innerTitle = "WOD 종목";
+        d.innerRight = `${moves.length}종목`;
+        d.rows = moves.slice(0, 6).map((m) => ({
+          kind: "kv",
+          k: String(m.name || "종목").trim(),
+          v: [
+            String(m.reps || "").trim() ? `${String(m.reps).trim()}회` : "",
+            String(m.weight || "").trim() ? `${String(m.weight).trim()}kg` : "",
+            String(m.minute || "").trim() ? `${String(m.minute).trim()}분` : ""
+          ].filter(Boolean).join(" ") || "-"
+        }));
+        if (moves.length > 6) d.rows.push({ kind: "kv", k: "그 외", v: `${moves.length - 6}종목` });
+      }
+      d.keyText = [wodSummaryText(w), wodMoveSummary(w)].filter(Boolean).join(" · ") || WOD_LABEL[type];
+      d.note = memo;
+    } else {
+      const durBig = shareBigDuration(mins);
+      d.big = durBig || escapeHtml(isPlan ? "예정" : label);
+      d.sub = [isPlan ? "예정" : "", !durBig && !isPlan ? durTxt : ""].filter(Boolean);
+      d.keyText = [isPlan ? "예정" : "", durTxt].filter(Boolean).join(" · ") || label;
+      d.note = memo;
+    }
+    return d;
+  }
+
+  function shareRowHtml(r) {
+    if (r.kind === "score") {
+      return `<div class="sh-sr"><span class="sh-sc">${escapeHtml(r.sc)}</span><span class="sh-nm">${escapeHtml(r.nm || "")}</span><span class="sh-rs ${r.cls || ""}">${escapeHtml(r.rs || "")}</span></div>`;
+    }
+    return `<div class="sh-kv"><span class="sh-k">${escapeHtml(r.k || "")}</span><span class="sh-v">${escapeHtml(r.v || "")}</span></div>`;
+  }
+
+  function shareCardHtml(w) {
+    const d = shareCardData(w);
+    const badgeStyle = `--sh-color:${d.sp.color};--sh-soft:${d.sp.soft};`;
+    const innerHtml = d.rows.length
+      ? `<div class="sh-inner">${d.innerTitle || d.innerRight ? `<div class="sh-ih"><b>${escapeHtml(d.innerTitle)}</b><span>${escapeHtml(d.innerRight)}</span></div>` : ""}${d.rows.map(shareRowHtml).join("")}</div>`
+      : "";
+    return `<div class="sh-card">
+      <div class="sh-top">
+        <span class="sh-badge" style="${badgeStyle}"><span class="sh-em">${sportIconHtml(d.sp)}</span>${escapeHtml(d.label)}</span>
+        <div class="sh-when">
+          ${d.date ? `<div class="sh-d">${escapeHtml(d.date)}</div>` : ""}
+          ${d.time ? `<div class="sh-t">${escapeHtml(d.time)}</div>` : ""}
+        </div>
+      </div>
+      <div class="sh-rule"></div>
+      <div class="sh-big">${d.big}</div>
+      ${d.sub.length ? `<div class="sh-sub">${d.sub.map((s) => escapeHtml(s)).join("<i>·</i>")}</div>` : ""}
+      ${innerHtml}
+      ${d.note ? `<div class="sh-note">${escapeHtml(d.note)}</div>` : ""}
+      <div class="sh-foot">
+        <span class="sh-place">${SHARE_PIN_SVG}${d.place ? `<span>${escapeHtml(d.place)}</span>` : ""}</span>
+        <span class="sh-brand">운동 기록장</span>
+      </div>
+    </div>`;
+  }
+
+  // 텍스트 복사용 한 줄: [12/14 배드민턴] 20:00 – 21:00 · 3승 1패 · 장소
+  function shareTextOf(w) {
+    const d = shareCardData(w);
+    const m = String(w.date || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const stamp = m ? `${m[2]}/${m[3]}` : String(w.date || "");
+    const rest = [d.time, d.keyText, d.place].filter(Boolean).join(" · ");
+    return `[${stamp} ${d.label}]${rest ? ` ${rest}` : ""}`;
+  }
+
+  const shareBackdrop = document.getElementById("shareBackdrop");
+
+  function openShareSheet(id) {
+    const w = loadAllItems().find((x) => x.id === id);
+    if (!w) return;
+    shareState.item = w;
+    shareState.blob = null;
+    if (shareState.blobUrl) {
+      try { URL.revokeObjectURL(shareState.blobUrl); } catch (e) {}
+      shareState.blobUrl = "";
+    }
+    const wrap = document.getElementById("shareCardWrap");
+    if (wrap) wrap.innerHTML = shareCardHtml(w);
+    openSheetModal(shareBackdrop);
+  }
+
+  // 화면 밖에 같은 카드를 한 장 더 그려 html2canvas 로 굽는다(시트 스크롤·스티키 영향 없이).
+  async function shareBuildCanvas() {
+    if (!window.html2canvas) await reportLoadScript("./vendor/html2canvas.min.js");
+    if (!window.html2canvas) throw new Error("html2canvas");
+    if (!shareState.item) throw new Error("item");
+    const host = document.createElement("div");
+    host.setAttribute("aria-hidden", "true");
+    host.style.cssText = `position:fixed;left:-12000px;top:0;width:${SHARE_CARD_W + 32}px;background:transparent;z-index:-1;`;
+    host.innerHTML = `<div style="padding:16px;background:transparent;">${shareCardHtml(shareState.item)}</div>`;
+    document.body.appendChild(host);
+    try {
+      if (typeof reportFontsReady === "function") await reportFontsReady();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const node = host.querySelector(".sh-card");
+      if (!node) throw new Error("card");
+      const rect = node.getBoundingClientRect();
+      const canvas = await window.html2canvas(node, {
+        scale: 3,
+        backgroundColor: null,
+        logging: false,
+        useCORS: true,
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+        windowWidth: 420,
+        windowHeight: 1200
+      });
+      return canvas;
+    } finally {
+      host.remove();
+    }
+  }
+
+  async function shareGetBlob(force) {
+    if (!force && shareState.blob) return shareState.blob;
+    const canvas = await shareBuildCanvas();
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob || !blob.size) throw new Error("empty");
+    shareState.blob = blob;
+    shareState.name = `운동기록_${String(shareState.item.date || "").replace(/-/g, "")}_${sportFullLabel(shareState.item)}.png`;
+    return blob;
+  }
+
+  function shareShowPreview(blob, name) {
+    const wrap = document.getElementById("shareSaveSheet");
+    const img = document.getElementById("shareSaveImg");
+    if (!wrap || !img) return;
+    if (shareState.blobUrl) URL.revokeObjectURL(shareState.blobUrl);
+    shareState.blobUrl = URL.createObjectURL(blob);
+    img.src = shareState.blobUrl;
+    const nameEl = document.getElementById("shareSaveName");
+    if (nameEl) nameEl.textContent = name || "";
+    wrap.hidden = false;
+  }
+
+  function shareHidePreview() {
+    const wrap = document.getElementById("shareSaveSheet");
+    if (!wrap) return;
+    wrap.hidden = true;
+    const img = document.getElementById("shareSaveImg");
+    if (img) img.removeAttribute("src");
+    if (shareState.blobUrl) {
+      const url = shareState.blobUrl;
+      shareState.blobUrl = "";
+      setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 1000);
+    }
+  }
+
+  async function shareCopyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (e) {}
+    return reportCopyText(text);
+  }
+
+  // 사진 저장: 안드로이드·데스크톱은 내려받기, 아이폰은 길게 눌러 저장할 수 있게 미리보기.
+  async function shareSaveImage() {
+    if (shareState.busy) return;
+    const btn = document.getElementById("shareSaveBtn");
+    shareState.busy = true;
+    if (btn) btn.disabled = true;
+    try {
+      const blob = await shareGetBlob();
+      if (reportIsIOS()) {
+        shareShowPreview(blob, shareState.name);
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = shareState.name;
+        a.rel = "noopener";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 20000);
+        showToast(`${shareState.name} 저장했어요`, 3200);
+      }
+    } catch (err) {
+      showToast("이미지를 만들지 못했어요. 잠시 뒤 다시 눌러 주세요", 3600);
+    } finally {
+      shareState.busy = false;
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  // 공유하기: 이미지 파일 공유 → 안 되면 텍스트 공유 → 그래도 안 되면 복사·미리보기.
+  async function shareSendImage() {
+    if (shareState.busy || !shareState.item) return;
+    const btn = document.getElementById("shareSendBtn");
+    shareState.busy = true;
+    if (btn) btn.disabled = true;
+    const w = shareState.item;
+    const title = `${shareDateLabel(w)} ${sportFullLabel(w)} 기록`;
+    const text = shareTextOf(w);
+    try {
+      let blob = null;
+      try { blob = await shareGetBlob(); } catch (e) {}
+      if (blob) {
+        const file = new File([blob], shareState.name, { type: "image/png" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({ files: [file], title, text });
+            return;
+          } catch (e) {
+            if (e && e.name === "AbortError") return;
+          }
+        }
+      }
+      if (navigator.share) {
+        try {
+          await navigator.share({ title, text });
+          return;
+        } catch (e) {
+          if (e && e.name === "AbortError") return;
+        }
+      }
+      if (blob) {
+        shareShowPreview(blob, shareState.name);
+        showToast("이 기기에서는 이미지 공유가 안 돼요. 길게 눌러 저장한 뒤 보내 주세요", 4200);
+        return;
+      }
+      const copied = await shareCopyText(text);
+      if (copied) showToast("공유 문구를 복사했어요. 카톡에 붙여 넣어 주세요", 3600);
+      else showToast("공유를 시작하지 못했어요. 사진 저장을 눌러 주세요", 3600);
+    } finally {
+      shareState.busy = false;
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function shareCopyOnly() {
+    if (!shareState.item) return;
+    const text = shareTextOf(shareState.item);
+    const ok = await shareCopyText(text);
+    showToast(ok ? "공유 문구를 복사했어요" : "복사하지 못했어요. 화면을 캡처해 주세요", ok ? 2400 : 3200);
+  }
+
+  (function bindShareUI() {
+    const shareBtn = document.getElementById("sheetShareBtn");
+    if (shareBtn) {
+      shareBtn.addEventListener("click", () => {
+        const id = document.getElementById("editId").value;
+        if (id) openShareSheet(id);
+      });
+    }
+    if (shareBackdrop) {
+      const closeBtn = document.getElementById("closeShareBtn");
+      if (closeBtn) closeBtn.addEventListener("click", () => closeSheetModal(shareBackdrop));
+      shareBackdrop.addEventListener("click", (e) => {
+        if (e.target === shareBackdrop) closeSheetModal(shareBackdrop);
+      });
+    }
+    const saveBtn = document.getElementById("shareSaveBtn");
+    if (saveBtn) saveBtn.addEventListener("click", shareSaveImage);
+    const sendBtn = document.getElementById("shareSendBtn");
+    if (sendBtn) sendBtn.addEventListener("click", shareSendImage);
+    const copyBtn = document.getElementById("shareCopyBtn");
+    if (copyBtn) copyBtn.addEventListener("click", shareCopyOnly);
+    const previewClose = document.getElementById("shareSaveClose");
+    if (previewClose) previewClose.addEventListener("click", shareHidePreview);
+    const previewShare = document.getElementById("shareSaveShare");
+    if (previewShare) previewShare.addEventListener("click", shareSendImage);
+  })();
 
   document.getElementById("openAddBtn").addEventListener("click", () => {
     const defaultMode = state.selectedDate < todayStr() ? "done" : "plan";
