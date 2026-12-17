@@ -2979,6 +2979,11 @@
       state.formSets = [emptySetRow()];
     }
     updateFormVisibility();
+    // v1.3.3 — 다른 종목에서 시각을 맞춘 뒤 러닝으로 바꾸면 운동 시간(분)을 시각 차이에 맞춘다.
+    //          (저장된 기록을 수정할 때는 그 기록의 운동 시간을 덮어쓰지 않는다)
+    if (state.formSport === "running" && !document.getElementById("editId").value) {
+      syncDurationFromTimeRange();
+    }
     renderSportPicker();
     renderPlaceSuggestions();
   });
@@ -3101,6 +3106,7 @@
     updateSheetActions();
     renderSetsUI();
     updatePaceHint();
+    updateTimeTotal();
   }
 
   // 수정 모드(editId 있음)면 하단 버튼이 [삭제][수정] 반반이 된다. 삭제는 한 번 더 확인한다.
@@ -3138,6 +3144,89 @@
       document.getElementById("durationInput").value = String(diff);
       updatePaceHint();
     }
+  }
+
+  /* ---------------- v1.3.3 시간 UX ----------------
+   * 1) 시작 시각을 종료 시각보다 뒤로 옮기면 종료 시각을 [시작 + 1시간]으로 자동 보정
+   * 2) 시작·종료 시각 아래에 계산된 총 시간 한 줄(비정상 자정 넘김은 앰버 주의 배지)
+   * 3) 러닝으로 종목을 바꾸면 시각 차이를 운동 시간(분)에 반영
+   * -------------------------------------------------- */
+  const TIME_TOTAL_CLOCK_SVG = '<svg class="time-total-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.3"/><path d="M12 7.7V12l2.7 1.7"/></svg>';
+  const TIME_TOTAL_WARN_SVG = '<svg class="time-total-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4.6 3.3 19.2h17.4L12 4.6Z"/><path d="M12 10.1v3.6"/><circle cx="12" cy="16.9" r="0.55" fill="currentColor" stroke="none"/></svg>';
+
+  // 'HH:MM' → 자정부터의 분. 형식이 아니면 null.
+  function hmMins(val) {
+    const m = String(val || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return null;
+    const h = Number(m[1]);
+    const mi = Number(m[2]);
+    if (!Number.isFinite(h) || !Number.isFinite(mi) || h > 23 || mi > 59) return null;
+    return h * 60 + mi;
+  }
+
+  // 분 → '1시간 10분' / '45분' / '2시간'
+  function minsLabel(mins) {
+    const h = Math.floor(mins / 60);
+    const mi = mins % 60;
+    if (h <= 0) return `${mi}분`;
+    return mi ? `${h}시간 ${mi}분` : `${h}시간`;
+  }
+
+  // 시작·종료 시각 아래 계산된 총 시간 한 줄. 러닝(완료)은 운동 시간(분) 칸과 겹치므로 숨긴다.
+  function updateTimeTotal() {
+    const row = document.getElementById("timeTotalRow");
+    if (!row) return;
+    const from = hmMins(document.getElementById("timeFromInput").value);
+    const to = hmMins(document.getElementById("timeToInput").value);
+    const hide = (state.formSport === "running" && state.formMode !== "plan") || from === null || to === null;
+    if (hide) {
+      row.hidden = true;
+      row.innerHTML = "";
+      return;
+    }
+    // 실제 밤 운동 자정 넘김(시작 22:00 이후 ~ 종료 03:00 이전)은 의도한 새벽 종료로 본다.
+    const nightWrap = from >= 22 * 60 && to <= 3 * 60;
+    const warn = to < from && !nightWrap;
+    let diff = to - from;
+    if (diff < 0) diff += 24 * 60;
+    if (diff === 0) {
+      row.hidden = true;
+      row.innerHTML = "";
+      return;
+    }
+    const label = minsLabel(diff);
+    if (warn) {
+      row.innerHTML = `<div class="time-total warn" role="status">${TIME_TOTAL_WARN_SVG}<div class="time-total-lines"><span class="time-total-text">다음 날 새벽 종료로 계산됨 · 총 <b>${label}</b></span><span class="time-total-hint">시각 확인 필요</span></div></div>`;
+    } else {
+      const totalMins = diff >= 60 ? ` <em>(${diff}분)</em>` : "";
+      row.innerHTML = `<div class="time-total" role="status">${TIME_TOTAL_CLOCK_SVG}<span class="time-total-text">총 <b>${label}</b>${totalMins}</span></div>`;
+    }
+    row.hidden = false;
+  }
+
+  // 시작 시각이 종료 시각보다 뒤면 종료 시각을 [시작 + 1시간]으로 맞춘다(자정 넘김 포함).
+  function correctEndTimeFromStart() {
+    const fromInput = document.getElementById("timeFromInput");
+    const toInput = document.getElementById("timeToInput");
+    if (!fromInput || !toInput) return;
+    const from = hmMins(fromInput.value);
+    const to = hmMins(toInput.value);
+    if (from === null || to === null) return;
+    if (from <= to) return;
+    if (from >= 22 * 60 && to <= 3 * 60) return; // 의도한 새벽 종료는 그대로 둔다
+    const total = (from + 60) % (24 * 60);
+    toInput.value = `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+  }
+
+  function onTimeFromChange() {
+    correctEndTimeFromStart();
+    syncDurationFromTimeRange();
+    updateTimeTotal();
+  }
+
+  function onTimeToChange() {
+    syncDurationFromTimeRange();
+    updateTimeTotal();
   }
 
   /* v1.2.2 — 시작 시각 + 운동 시간으로 종료 시각 자동 계산
@@ -4917,10 +5006,11 @@
     });
   });
 
-  document.getElementById("timeFromInput").addEventListener("input", syncDurationFromTimeRange);
-  document.getElementById("timeFromInput").addEventListener("change", syncDurationFromTimeRange);
-  document.getElementById("timeToInput").addEventListener("input", syncDurationFromTimeRange);
-  document.getElementById("timeToInput").addEventListener("change", syncDurationFromTimeRange);
+  // v1.3.3 — 시작 시각을 바꾸면 종료 시각 자동 보정 → 시간·총 시간 줄을 함께 갱신
+  document.getElementById("timeFromInput").addEventListener("input", onTimeFromChange);
+  document.getElementById("timeFromInput").addEventListener("change", onTimeFromChange);
+  document.getElementById("timeToInput").addEventListener("input", onTimeToChange);
+  document.getElementById("timeToInput").addEventListener("change", onTimeToChange);
 
   document.getElementById("durationInput").addEventListener("input", () => {
     updatePaceHint();
