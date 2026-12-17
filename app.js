@@ -138,7 +138,9 @@
             reps: s.reps === undefined || s.reps === null ? "" : String(s.reps),
             // 예전 기록·백업에는 이 값이 없다. 없으면 '중량'으로 읽는다.
             bodyweight: s.bodyweight === true || s.bodyweight === 1 ||
-              String(s.bodyweight) === "true" || String(s.bodyweight) === "1"
+              String(s.bodyweight) === "true" || String(s.bodyweight) === "1",
+            // v1.3.2 헬스 세트별 휴식(초). 예전 기록·백업에는 이 필드가 없다 → null.
+            restSec: normRestSec(s.restSec)
           }))
       : [];
     const item = {
@@ -1464,6 +1466,44 @@
     return Array.isArray(w.sets) ? w.sets : [];
   }
 
+  /* v1.3.2 — 세트 휴식(초) · 시작/종료 시각 계산 도우미 */
+  const REST_PRESET_SECS = [30, 60, 90, 120];
+  function normRestSec(v) {
+    const n = Math.round(Number(v));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  // 휴식 칩·요약에 쓰는 글자: 120 → "2분", 그 외 "N초" (30초·60초·90초)
+  function restSecLabel(sec) {
+    const n = Math.round(Number(sec));
+    if (!Number.isFinite(n) || n <= 0) return "";
+    if (n >= 120 && n % 60 === 0) return `${n / 60}분`;
+    return `${n}초`;
+  }
+  // "HH:MM" → 자정 기준 분. 형식이 틀리면 null.
+  function hhmmMins(v) {
+    const m = String(v || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return null;
+    const h = Number(m[1]), mi = Number(m[2]);
+    if (h > 23 || mi > 59) return null;
+    return h * 60 + mi;
+  }
+  // 시작·종료 시각 차이(분). 자정을 넘기면 다음 날로 센다. 시각이 없거나 같으면 0.
+  function calcDurationFromRange(fromVal, toVal) {
+    const a = hhmmMins(fromVal);
+    const b = hhmmMins(toVal);
+    if (a === null || b === null) return 0;
+    let diff = b - a;
+    if (diff < 0) diff += 24 * 60;
+    return diff;
+  }
+  // v1.3.2 — 새 등록 기본 시각: 지금 시각 ~ 지금 + 1시간(자정 넘김 포함)
+  function defaultTimeRange() {
+    const d = new Date();
+    const fmt = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    const from = d.getHours() * 60 + d.getMinutes();
+    return { from: fmt(from), to: fmt(from + 60) };
+  }
+
   // 세트 기록을 한 줄로: "벤치프레스 · 4세트" / "벤치프레스 외 1종 · 4세트" / "턱걸이 · 2세트 (맨몸)"
   function setSummaryText(w) {
     const sets = getItemSets(w);
@@ -1476,9 +1516,17 @@
     // 맨몸 세트는 무게가 없으니 '0kg' 대신 (맨몸)으로 알려 준다.
     const bwText = sets.every((s) => s && s.bodyweight) ? " (맨몸)" : "";
     const countText = `${sets.length}세트`;
-    if (names.length === 0) return `${countText}${bwText}`;
-    if (names.length === 1) return `${names[0]} · ${countText}${bwText}`;
-    return `${names[0]} 외 ${names.length - 1}종 · ${countText}${bwText}`;
+    // v1.3.2 — 휴식시간이 적힌 세트가 있으면 요약 끝에 함께 보여 준다. (예전 기록은 휴식이 없어 그대로)
+    const rests = sets.map((s) => normRestSec(s && s.restSec)).filter((n) => n !== null);
+    let restText = "";
+    if (rests.length) {
+      const lo = Math.min.apply(null, rests);
+      const hi = Math.max.apply(null, rests);
+      restText = lo === hi ? ` · 휴식 ${restSecLabel(lo)}` : ` · 휴식 ${restSecLabel(lo)}~${restSecLabel(hi)}`;
+    }
+    if (names.length === 0) return `${countText}${bwText}${restText}`;
+    if (names.length === 1) return `${names[0]} · ${countText}${bwText}${restText}`;
+    return `${names[0]} 외 ${names.length - 1}종 · ${countText}${bwText}${restText}`;
   }
 
   function totalSetCount(items) {
@@ -2690,7 +2738,7 @@
   });
 
   document.getElementById("dayAddBtn").addEventListener("click", () => {
-    const defaultMode = state.selectedDate < todayStr() ? "done" : "plan";
+    const defaultMode = state.selectedDate <= todayStr() ? "done" : "plan";
     openAddSheet(state.selectedDate, defaultMode);
   });
 
@@ -3031,8 +3079,10 @@
     const isOther = state.formSport === "other";
 
     document.getElementById("timeRangeField").style.display = "grid";
-    document.getElementById("durationField").style.display = isPlan ? "none" : "block";
-    document.getElementById("quickMinsRow").style.display = isPlan ? "none" : "flex";
+    // v1.3.2 — 운동 총 시간 입력은 러닝(완료)만 남긴다. 다른 종목은 시작·종료 시각 차이로 자동 계산.
+    const showDuration = !isPlan && isRun;
+    document.getElementById("durationField").style.display = showDuration ? "block" : "none";
+    document.getElementById("quickMinsRow").style.display = showDuration ? "flex" : "none";
     document.getElementById("runningRow").style.display = (!isPlan && isRun) ? "grid" : "none";
     document.getElementById("matchResultField").style.display = (!isPlan && isMatchSport) ? "block" : "none";
     document.getElementById("fitnessSetsField").style.display = (!isPlan && isFitness) ? "block" : "none";
@@ -3738,8 +3788,8 @@
 
   /* ---------------- 헬스 세트 기록 ---------------- */
   function emptySetRow() {
-    // 새 세트는 언제나 '중량'으로 시작한다.
-    return { exercise: "", weight: "", reps: "", sameAsPrev: false, bodyweight: false };
+    // 새 세트는 언제나 '중량'으로 시작한다. (휴식은 아직 고르지 않은 상태)
+    return { exercise: "", weight: "", reps: "", sameAsPrev: false, bodyweight: false, restSec: null, restCustom: false };
   }
 
   function setText(v) {
@@ -3750,6 +3800,28 @@
     if (!Array.isArray(state.formSets)) state.formSets = [];
     // 첫 세트 위에는 '위와 동일'이 가리킬 세트가 없다.
     if (state.formSets.length > 0) state.formSets[0].sameAsPrev = false;
+  }
+
+  // v1.3.2 — 세트 카드 안 휴식 줄(시안 1: 원터치 휴식 칩). 30초·60초·90초·2분·직접(초 입력)
+  function restRowHtml(s, idx) {
+    const cur = normRestSec(s.restSec);
+    const customOn = !!s.restCustom || (cur !== null && REST_PRESET_SECS.indexOf(cur) === -1);
+    const chips = REST_PRESET_SECS.map((sec) => {
+      const on = !customOn && cur === sec;
+      return `<button class="rest-chip${on ? " on" : ""}" type="button" data-srest-idx="${idx}" data-srest-sec="${sec}" aria-pressed="${on ? "true" : "false"}">${restSecLabel(sec)}</button>`;
+    }).join("");
+    return `
+          <div class="rest-row">
+            <span class="rest-lb">휴식</span>
+            <div class="rest-chips" role="group" aria-label="${idx + 1}세트 휴식시간">
+              ${chips}
+              <button class="rest-chip${customOn ? " on" : ""}" type="button" data-srest-idx="${idx}" data-srest-custom="1" aria-pressed="${customOn ? "true" : "false"}">직접</button>
+              <span class="rest-custom-wrap"${customOn ? "" : " hidden"}>
+                <input class="rest-custom-inp" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="초" value="${cur === null ? "" : cur}" data-srest-inp="${idx}" aria-label="${idx + 1}세트 휴식(초)" />
+                <span class="rest-custom-unit">초</span>
+              </span>
+            </div>
+          </div>`;
   }
 
   function renderSetsUI() {
@@ -3789,6 +3861,7 @@
             <input class="set-num-inp set-wt-inp" type="text" inputmode="decimal" placeholder="kg" maxlength="6" value="${escapeHtml(setText(s.weight))}" data-swt-idx="${idx}" aria-label="${idx + 1}세트 무게" />
             <input class="set-num-inp" type="text" inputmode="numeric" placeholder="회" maxlength="4" value="${escapeHtml(setText(s.reps))}" data-srp-idx="${idx}" aria-label="${idx + 1}세트 횟수" />
           </div>
+          ${restRowHtml(s, idx)}
           ${sameHtml}
         </div>
       `;
@@ -3825,6 +3898,47 @@
     });
   }
 
+  // 휴식 칩·직접 입력칸의 선택 표시만 그 세트 안에서 맞춘다. (전체를 다시 그리지 않아 입력 중 포커스를 지킨다)
+  function syncSetRestUI(idx) {
+    const listEl = document.getElementById("setsList");
+    const s = state.formSets[idx];
+    if (!listEl || !s || typeof listEl.querySelector !== "function") return;
+    const row = listEl.querySelector(`.set-row[data-sidx="${idx}"]`);
+    if (!row) return;
+    const cur = normRestSec(s.restSec);
+    const customOn = !!s.restCustom || (cur !== null && REST_PRESET_SECS.indexOf(cur) === -1);
+    row.querySelectorAll("[data-srest-sec]").forEach((btn) => {
+      const sec = Number(btn.getAttribute("data-srest-sec"));
+      const on = !customOn && cur === sec;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    const customBtn = row.querySelector("[data-srest-custom]");
+    if (customBtn) {
+      customBtn.classList.toggle("on", customOn);
+      customBtn.setAttribute("aria-pressed", customOn ? "true" : "false");
+    }
+    const wrap = row.querySelector(".rest-custom-wrap");
+    if (wrap) wrap.hidden = !customOn;
+    const inp = row.querySelector(`[data-srest-inp="${idx}"]`);
+    if (inp && document.activeElement !== inp) {
+      const val = cur === null ? "" : String(cur);
+      if (inp.value !== val) inp.value = val;
+    }
+  }
+
+  // 이 세트에서 휴식을 직접 바꾸면 '위와 동일'은 풀린다. (다른 칸을 고쳤을 때와 같은 규칙)
+  function clearSameAsPrevFlag(idx) {
+    const row = state.formSets[idx];
+    if (!row || !row.sameAsPrev) return;
+    row.sameAsPrev = false;
+    const listEl = document.getElementById("setsList");
+    if (listEl && typeof listEl.querySelector === "function") {
+      const chk = listEl.querySelector(`[data-same-idx="${idx}"]`);
+      if (chk && chk.checked !== undefined) chk.checked = false;
+    }
+  }
+
   // '위와 동일'을 켜 둔 세트는 바로 위 세트 값을 따라간다. 위 세트를 고치면 연달아 함께 바뀐다.
   function syncFollowingSets(fromIdx) {
     for (let j = Math.max(1, fromIdx + 1); j < state.formSets.length; j += 1) {
@@ -3835,8 +3949,12 @@
       s.weight = setText(prev.weight);
       s.reps = setText(prev.reps);
       s.bodyweight = !!prev.bodyweight;
+      // v1.3.2 — '위와 동일'은 직전 세트의 휴식시간(칩/직접입력)도 함께 복사한다.
+      s.restSec = prev.restSec;
+      s.restCustom = !!prev.restCustom;
       syncSetInputs(j);
       setBodyweightUI(j, s.bodyweight);
+      syncSetRestUI(j);
     }
   }
 
@@ -3852,8 +3970,12 @@
     s.weight = setText(prev.weight);
     s.reps = setText(prev.reps);
     s.bodyweight = !!prev.bodyweight;
+    // v1.3.2 — '위와 동일' 체크 시 직전 세트의 휴식시간도 복사한다.
+    s.restSec = prev.restSec;
+    s.restCustom = !!prev.restCustom;
     syncSetInputs(idx);
     setBodyweightUI(idx, s.bodyweight);
+    syncSetRestUI(idx);
     syncFollowingSets(idx);
   }
 
@@ -3890,10 +4012,21 @@
       } else if (ds.srpIdx !== undefined) {
         idx = Number(ds.srpIdx);
         field = "reps";
+      } else if (ds.srestInp !== undefined) {
+        idx = Number(ds.srestInp);
+        field = "restSec";
       }
       const row = state.formSets[idx];
       if (idx < 0 || !row) return;
-      row[field] = setText(t.value);
+      if (field === "restSec") {
+        // 초 단위 숫자만 남긴다. (빈칸이면 휴식 없음)
+        const digits = setText(t.value).replace(/[^0-9]/g, "").slice(0, 4);
+        if (t.value !== digits) t.value = digits;
+        row.restSec = normRestSec(digits);
+        row.restCustom = true;
+      } else {
+        row[field] = setText(t.value);
+      }
       // 직접 고친 세트는 더 이상 위 세트와 같지 않다. 적은 값은 그대로 둔다.
       if (row.sameAsPrev) {
         row.sameAsPrev = false;
@@ -3943,6 +4076,34 @@
 
     setsListEl.addEventListener("click", (e) => {
       const t = e && e.target;
+      // v1.3.2 — 원터치 휴식 칩 / 직접 입력 열기
+      let restBtn = t && t.dataset && t.dataset.srestIdx !== undefined ? t : null;
+      if (!restBtn && t && typeof t.closest === "function") restBtn = t.closest("[data-srest-idx]");
+      if (restBtn) {
+        const rIdx = Number(restBtn.dataset && restBtn.dataset.srestIdx !== undefined
+          ? restBtn.dataset.srestIdx
+          : restBtn.getAttribute("data-srest-idx"));
+        const rRow = state.formSets[rIdx];
+        if (!rRow) return;
+        const isCustomBtn = !!(restBtn.dataset && restBtn.dataset.srestCustom !== undefined);
+        clearSameAsPrevFlag(rIdx);
+        if (isCustomBtn) {
+          rRow.restCustom = true;
+        } else {
+          const secVal = restBtn.dataset && restBtn.dataset.srestSec !== undefined
+            ? restBtn.dataset.srestSec
+            : restBtn.getAttribute("data-srest-sec");
+          rRow.restSec = normRestSec(secVal);
+          rRow.restCustom = false;
+        }
+        syncSetRestUI(rIdx);
+        syncFollowingSets(rIdx);
+        if (isCustomBtn && typeof setsListEl.querySelector === "function") {
+          const inp = setsListEl.querySelector(`[data-srest-inp="${rIdx}"]`);
+          if (inp) { try { inp.focus(); } catch (err) {} }
+        }
+        return;
+      }
       let bwBtn = t && t.dataset && t.dataset.sbwIdx !== undefined ? t : null;
       if (!bwBtn && t && typeof t.closest === "function") bwBtn = t.closest("[data-sbw-idx]");
       if (bwBtn) {
@@ -4051,7 +4212,8 @@
 
   function openAddSheet(presetDate, presetMode) {
     const targetDate = presetDate || state.selectedDate || todayStr();
-    const defaultMode = presetMode || (targetDate < todayStr() ? "done" : "plan");
+    // v1.3.2 — 오늘 날짜도 기본은 '완료'. 내일 이후 미래 날짜만 '예정'으로 시작한다.
+    const defaultMode = presetMode || (targetDate <= todayStr() ? "done" : "plan");
     document.getElementById("sheetTitle").textContent = "운동 등록";
     document.getElementById("editId").value = "";
     // 아직 저장 전인 새 기록은 공유할 것이 없다 → 공유 버튼을 숨긴다.
@@ -4063,9 +4225,11 @@
     state.formSport = state.filterSport !== "all" ? state.filterSport : defaultSheetSport();
     document.getElementById("customSportInput").value = "";
     document.getElementById("dateInput").value = targetDate;
-    document.getElementById("timeFromInput").value = "19:00";
-    document.getElementById("timeToInput").value = "21:00";
-    document.getElementById("durationInput").value = "120";
+    // v1.3.2 — 새 등록은 지금 시각 ~ 지금 + 1시간으로 시작한다(자정 넘김 포함).
+    const defRange = defaultTimeRange();
+    document.getElementById("timeFromInput").value = defRange.from;
+    document.getElementById("timeToInput").value = defRange.to;
+    document.getElementById("durationInput").value = "60";
     document.getElementById("distanceInput").value = "";
     document.getElementById("paceInput").value = "";
     document.getElementById("placeInput").value = "";
@@ -4126,13 +4290,19 @@
       score: m.score || ""
     }));
     state.formMatches = existingMatches.length > 0 ? existingMatches : [{ myTeam: "", myScore: "", oppScore: "", opponent: "", result: "" }];
-    state.formSets = getItemSets(w).map((s) => ({
-      exercise: setText(s.exercise),
-      weight: setText(s.weight),
-      reps: setText(s.reps),
-      bodyweight: !!s.bodyweight,
-      sameAsPrev: false
-    }));
+    state.formSets = getItemSets(w).map((s) => {
+      const restSec = normRestSec(s.restSec);
+      return {
+        exercise: setText(s.exercise),
+        weight: setText(s.weight),
+        reps: setText(s.reps),
+        bodyweight: !!s.bodyweight,
+        restSec,
+        // 저장된 휴식이 칩(30·60·90·120초)에 없으면 '직접' 입력 상태로 연다.
+        restCustom: restSec !== null && REST_PRESET_SECS.indexOf(restSec) === -1,
+        sameAsPrev: false
+      };
+    });
     if (state.formSets.length === 0) state.formSets = [emptySetRow()];
     // 요가: 목록에 있는 종류면 그대로, 없으면 '직접 입력'에 채워 둔다.
     const yogaStyle = String(w.yogaStyle || "").trim();
@@ -4344,7 +4514,8 @@
         d.rows = sets.slice(0, 6).map((s) => {
           const weight = s.bodyweight ? "맨몸" : (String(s.weight || "").trim() ? `${String(s.weight).trim()}kg` : "");
           const reps = String(s.reps || "").trim() ? `× ${String(s.reps).trim()}` : "";
-          return { kind: "kv", k: String(s.exercise || "운동").trim(), v: [weight, reps].filter(Boolean).join(" ") || "-" };
+          const rest = restSecLabel(s.restSec);
+          return { kind: "kv", k: String(s.exercise || "운동").trim(), v: [weight, reps, rest ? `휴식 ${rest}` : ""].filter(Boolean).join(" ") || "-" };
         });
         if (sets.length > 6) d.rows.push({ kind: "kv", k: "그 외", v: `${sets.length - 6}세트` });
         d.keyText = [`${sets.length}세트`, nameText].filter(Boolean).join(" · ");
@@ -4672,7 +4843,7 @@
   })();
 
   document.getElementById("openAddBtn").addEventListener("click", () => {
-    const defaultMode = state.selectedDate < todayStr() ? "done" : "plan";
+    const defaultMode = state.selectedDate <= todayStr() ? "done" : "plan";
     openAddSheet(state.selectedDate, defaultMode);
   });
   document.getElementById("closeSheetBtn").addEventListener("click", () => {
@@ -4730,7 +4901,7 @@
 
   document.getElementById("dateInput").addEventListener("change", (e) => {
     if (!document.getElementById("editId").value && !state.manualModePicked && e.target.value) {
-      setModeUI(e.target.value < todayStr() ? "done" : "plan");
+      setModeUI(e.target.value <= todayStr() ? "done" : "plan");
     }
   });
 
@@ -4960,10 +5131,16 @@
             // 맨몸 세트는 무게를 남기지 않는다. (숨긴 칸에 남은 값은 버린다)
             weight: s.bodyweight ? "" : setText(s.weight).trim(),
             reps: setText(s.reps).trim(),
-            bodyweight: !!s.bodyweight
+            bodyweight: !!s.bodyweight,
+            restSec: normRestSec(s.restSec)
           }))
           .filter((s) => s.exercise || s.weight || s.reps)
       : [];
+    // v1.3.2 — 러닝은 입력한 운동 총 시간, 그 외 종목은 시작·종료 시각 차이로 자동 계산(자정 넘김 포함).
+    // 시각이 비어 있으면 숨긴 총 시간 칸에 남은 값(예전 기록 수정)을 그대로 쓴다.
+    const savedDurationVal = Number(document.getElementById("durationInput").value) || 60;
+    const durationMins = isPlan ? 0
+      : (isRun ? savedDurationVal : (calcDurationFromRange(tFrom, tTo) || savedDurationVal));
     const item = {
       id,
       status: isPlan ? "plan" : "done",
@@ -4973,7 +5150,7 @@
       timeFrom: tFrom,
       timeTo: tTo,
       time: tTo ? `${tFrom}~${tTo}` : tFrom,
-      duration: isPlan ? 0 : (Number(document.getElementById("durationInput").value) || 60),
+      duration: durationMins,
       distance: (!isPlan && isRun) ? (Number(document.getElementById("distanceInput").value) || 0) : 0,
       pace: (!isPlan && isRun) ? document.getElementById("paceInput").value.trim() : "",
       matches: cleanedMatches,
