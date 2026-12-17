@@ -4310,3 +4310,31 @@ html, body { background: #000; }
   -webkit-user-select: text;
   -webkit-touch-callout: default;
 }
+
+/* ================================================================
+   v1.3.2 — 헬스 세트별 휴식시간 (시안 1: 원터치 휴식 칩)
+   세트 카드 안 무게·횟수 아래에 [휴식] 30초·60초·90초·2분·직접 칩.
+   ================================================================ */
+.rest-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.rest-lb { flex: 0 0 auto; font-size: 11px; font-weight: 700; color: var(--text-3); letter-spacing: -.01em; }
+.rest-chips { display: flex; gap: 4px; min-width: 0; flex-wrap: nowrap; }
+.rest-chip {
+  flex: 0 0 auto; border: 1px solid var(--hair); background: #000; color: var(--text-2);
+  border-radius: 7px; padding: 2px 7px; font-family: inherit; font-size: 10.5px; font-weight: 700;
+  letter-spacing: -.01em; line-height: 1.3; cursor: pointer;
+}
+.rest-chip.on {
+  border-color: rgba(45, 212, 191, .55); background: rgba(45, 212, 191, .16);
+  color: var(--text); font-weight: 800;
+}
+.rest-custom-wrap { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.rest-custom-wrap[hidden] { display: none; }
+.rest-custom-inp {
+  width: 50px; height: 26px; box-sizing: border-box; padding: 1px 4px;
+  border: 1px solid rgba(45, 212, 191, .55); background: #000; color: var(--text);
+  border-radius: 7px; text-align: center; font-weight: 800; line-height: 1.1; outline: none;
+  -webkit-appearance: none;
+}
+.rest-custom-inp:focus { border-color: rgba(45, 212, 191, .85); }
+.rest-custom-inp::placeholder { color: var(--text-3); font-weight: 600; }
+.rest-custom-unit { flex: 0 0 auto; font-size: 10.5px; font-weight: 700; color: var(--text-3); }
