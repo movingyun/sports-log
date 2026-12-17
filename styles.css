@@ -4338,3 +4338,75 @@ html, body { background: #000; }
 .rest-custom-inp:focus { border-color: rgba(45, 212, 191, .85); }
 .rest-custom-inp::placeholder { color: var(--text-3); font-weight: 600; }
 .rest-custom-unit { flex: 0 0 auto; font-size: 10.5px; font-weight: 700; color: var(--text-3); }
+
+/* ── v1.3.3 — 시작·종료 시각 아래 '계산된 총 시간' 한 줄 / 자정 넘김 주의 배지 ─────────
+ * 시안: downloads/time-duration-preview-normal.png, downloads/time-duration-preview-warn.png
+ * 앱 토큰(--text-2, --text-3, --accent)만 쓴다. 시트 폭 390 기준 높이 17px(정상) · 50px(주의).
+ */
+#timeTotalRow[hidden] { display: none; }
+
+/* 정상: 총 1시간 10분 (70분) */
+.time-total {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: -5px 0 13px;      /* 시각 입력 행에 붙이고, 아래 필드와는 13px */
+  padding: 0;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  letter-spacing: -0.015em;
+}
+.time-total .time-total-ic {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: #7C868D;
+}
+.time-total b {               /* 강조할 값 */
+  color: var(--accent);
+  font-weight: 700;
+}
+.time-total em {              /* (70분) */
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+/* 주의: 종료 < 시작 → 다음 날 새벽 종료로 계산됨 */
+.time-total.warn {
+  align-items: flex-start;
+  gap: 6px;
+  margin: -4px 0 13px;
+  padding: 8px 10px 9px;
+  border-radius: 11px;
+  background: rgba(255, 159, 10, 0.10);
+  border: 1px solid rgba(255, 159, 10, 0.24);
+  color: #FFB84D;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.time-total.warn .time-total-ic {
+  width: 15px;
+  height: 15px;
+  color: #FF9F0A;
+  margin-top: 1px;
+}
+.time-total.warn b {
+  color: #FFFFFF;
+  font-weight: 700;
+}
+.time-total-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.time-total-hint {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: rgba(255, 184, 77, 0.82);
+}

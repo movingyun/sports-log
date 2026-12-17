@@ -156,7 +156,7 @@
 
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-  <link rel="stylesheet" href="./styles.css?v=1.3.2" />
+  <link rel="stylesheet" href="./styles.css?v=1.3.3" />
 </head>
 <body>
   <!-- 첫 화면 뼈대: 실제 화면(app.js 의 render)이 그려지면 사라진다 -->
@@ -558,6 +558,9 @@
           </div>
         </div>
 
+        <!-- v1.3.3 시작·종료 시각 아래 계산된 총 시간 한 줄 / 자정 넘김 주의 배지 (러닝 완료 상태에서는 숨김) -->
+        <div id="timeTotalRow" hidden></div>
+
         <div class="field" id="durationField">
           <label for="durationInput">운동 시간 (분)</label>
           <input class="input" id="durationInput" type="number" min="1" max="600" placeholder="60" />
@@ -777,6 +780,6 @@
       window.addEventListener("load", function () { setTimeout(hide, 1500); }, { once: true });
     })();
   </script>
-  <script src="./app.js?v=1.3.2"></script>
+  <script src="./app.js?v=1.3.3"></script>
 </body>
 </html>
